@@ -13,6 +13,7 @@
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QInputDialog>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -20,6 +21,7 @@
 #include <QMovie>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QSettings>
@@ -47,6 +49,19 @@ QIcon recordIcon()
     p.setBrush(QColor(220, 30, 30));
     p.drawEllipse(QRectF(5, 5, 22, 22));
     return QIcon(pm);
+}
+
+// Multi-line text dialog with a comfortable size.
+QString askText(QWidget *parent, const QString &title, const QString &label, const QString &initial, bool *ok)
+{
+    QInputDialog dlg(parent);
+    dlg.setWindowTitle(title);
+    dlg.setLabelText(label);
+    dlg.setOption(QInputDialog::UsePlainTextEditForTextInput);
+    dlg.setTextValue(initial);
+    dlg.resize(560, 300);
+    *ok = dlg.exec() == QDialog::Accepted;
+    return *ok ? dlg.textValue() : QString();
 }
 
 QIcon thumbnail(const QImage &img)
@@ -99,7 +114,7 @@ void MainWindow::buildUi()
     m_actPause = tb->addAction(st->standardIcon(QStyle::SP_MediaPause), tr("Pause"), this, &MainWindow::togglePause);
     m_actStop = tb->addAction(st->standardIcon(QStyle::SP_MediaStop), tr("Stop"), this, &MainWindow::stopRecording);
     tb->addSeparator();
-    m_actComment = tb->addAction(st->standardIcon(QStyle::SP_MessageBoxInformation), tr("Add Comment"), this,
+    m_actComment = tb->addAction(st->standardIcon(QStyle::SP_MessageBoxInformation), tr("Comment Step"), this,
                                  &MainWindow::addComment);
     m_actDelete = tb->addAction(st->standardIcon(QStyle::SP_TrashIcon), tr("Delete Step"), this, &MainWindow::deleteStep);
     m_actClear = tb->addAction(st->standardIcon(QStyle::SP_DialogResetButton), tr("Clear"), this, &MainWindow::clearSteps);
@@ -113,7 +128,8 @@ void MainWindow::buildUi()
                                   &MainWindow::openSettings);
 
     m_actStart->setToolTip(tr("Start recording the steps"));
-    m_actComment->setToolTip(tr("Take a screenshot and attach a comment (e.g. to point out a defect)"));
+    m_actComment->setToolTip(tr("Insert a new step made of a screenshot and a comment (e.g. to describe something "
+                                "that is not a click). To comment an existing step, use the Comments box instead."));
     m_actDelete->setShortcut(QKeySequence::Delete);
     m_actExport->setToolTip(tr("Save a single self-contained HTML report"));
     m_actExportFolder->setToolTip(tr("Save an HTML report with separate image files"));
@@ -193,24 +209,67 @@ void MainWindow::buildUi()
     m_scroll->setWidget(m_image);
     m_scroll->setWidgetResizable(true);
     m_scroll->viewport()->installEventFilter(this);
-    m_note = new QPlainTextEdit(right);
-    m_note->setPlaceholderText(tr("Note for this step (expected result, observed defect, ...)"));
-    m_note->setMaximumHeight(90);
-    connect(m_note, &QPlainTextEdit::textChanged, this, [this] {
-        const int row = m_list->currentRow();
-        if (row >= 0) {
-            m_rec->setNote(row, m_note->toPlainText());
-            m_unsaved = true;
-        }
+    // --- comments of the selected step ---
+    auto *commentsPanel = new QWidget(right);
+    auto *cpl = new QVBoxLayout(commentsPanel);
+    cpl->setContentsMargins(0, 4, 0, 0);
+    auto *commentsHead = new QHBoxLayout;
+    m_commentsTitle = new QLabel(commentsPanel);
+    QFont cf = m_commentsTitle->font();
+    cf.setBold(true);
+    m_commentsTitle->setFont(cf);
+    m_editCommentBtn = new QPushButton(tr("Edit"), commentsPanel);
+    m_deleteCommentBtn = new QPushButton(tr("Delete"), commentsPanel);
+    commentsHead->addWidget(m_commentsTitle, 1);
+    commentsHead->addWidget(m_editCommentBtn);
+    commentsHead->addWidget(m_deleteCommentBtn);
+    cpl->addLayout(commentsHead);
+
+    m_comments = new QListWidget(commentsPanel);
+    m_comments->setWordWrap(true);
+    m_comments->setAlternatingRowColors(true);
+    m_comments->setTextElideMode(Qt::ElideNone);
+    m_comments->setToolTip(tr("Double-click a comment to edit it"));
+    cpl->addWidget(m_comments, 1);
+
+    auto *inputRow = new QHBoxLayout;
+    m_commentInput = new QPlainTextEdit(commentsPanel);
+    m_commentInput->setPlaceholderText(tr("Write a comment for this step (expected result, observed defect, "
+                                          "remark...).  Ctrl+Enter to add."));
+    m_commentInput->setFixedHeight(m_commentInput->fontMetrics().lineSpacing() * 3 + 12);
+    m_commentInput->setTabChangesFocus(true);
+    m_commentInput->installEventFilter(this);
+    m_addCommentBtn = new QPushButton(tr("Add comment"), commentsPanel);
+    m_addCommentBtn->setDefault(false);
+    inputRow->addWidget(m_commentInput, 1);
+    inputRow->addWidget(m_addCommentBtn, 0, Qt::AlignTop);
+    cpl->addLayout(inputRow);
+
+    connect(m_addCommentBtn, &QPushButton::clicked, this, &MainWindow::addStepComment);
+    connect(m_editCommentBtn, &QPushButton::clicked, this, &MainWindow::editStepComment);
+    connect(m_deleteCommentBtn, &QPushButton::clicked, this, &MainWindow::deleteStepComment);
+    connect(m_comments, &QListWidget::itemDoubleClicked, this, &MainWindow::editStepComment);
+    connect(m_comments, &QListWidget::currentRowChanged, this, [this](int r) {
+        m_editCommentBtn->setEnabled(r >= 0);
+        m_deleteCommentBtn->setEnabled(r >= 0);
     });
+    connect(m_commentInput, &QPlainTextEdit::textChanged, this, [this] {
+        m_addCommentBtn->setEnabled(m_list->currentRow() >= 0 && !m_commentInput->toPlainText().trimmed().isEmpty());
+    });
+
+    auto *vsplit = new QSplitter(Qt::Vertical, right);
+    vsplit->addWidget(m_scroll);
+    vsplit->addWidget(commentsPanel);
+    vsplit->setStretchFactor(0, 1);
+    vsplit->setCollapsible(1, false);
+    vsplit->setSizes({480, 230});
     auto *briefRow = new QHBoxLayout;
     briefRow->addWidget(new QLabel(tr("Brief:"), right));
     briefRow->addWidget(m_brief, 1);
     rl->addWidget(m_stepTitle);
     rl->addLayout(briefRow);
     rl->addWidget(m_stepDesc);
-    rl->addWidget(m_scroll, 1);
-    rl->addWidget(m_note);
+    rl->addWidget(vsplit, 1);
 
     auto *split = new QSplitter(this);
     split->addWidget(m_list);
@@ -369,9 +428,8 @@ void MainWindow::addComment()
         raise();
         activateWindow();
         bool ok = false;
-        const QString text = QInputDialog::getMultiLineText(this, tr("Add comment"),
-                                                            tr("Comment (shown as a step in the report):"),
-                                                            QString(), &ok);
+        const QString text = askText(this, tr("Comment step"),
+                                     tr("Comment (inserted as its own step, with the screenshot):"), QString(), &ok);
         if (ok && !text.trimmed().isEmpty())
             m_rec->addComment(text.trimmed(), shot);
     });
@@ -392,6 +450,7 @@ void MainWindow::clearSteps()
         != QMessageBox::Yes)
         return;
     m_rec->clear();
+    m_drafts.clear();
     m_unsaved = false;
 }
 
@@ -403,6 +462,36 @@ void MainWindow::exportReport(bool folder)
     }
     if (m_rec->state() != Recorder::Idle)
         m_rec->pause();  // stop capturing while the user fills the dialogs
+
+    // Comments typed but never added would silently be missing from the report.
+    if (m_shownStepId) {
+        const QString current = m_commentInput->toPlainText();
+        if (current.trimmed().isEmpty())
+            m_drafts.remove(m_shownStepId);
+        else
+            m_drafts.insert(m_shownStepId, current);
+    }
+    QList<int> draftIds;
+    for (auto it = m_drafts.cbegin(); it != m_drafts.cend(); ++it)
+        if (!it.value().trimmed().isEmpty() && m_rec->indexOfStep(it.key()) >= 0)
+            draftIds.append(it.key());
+    if (!draftIds.isEmpty()) {
+        const auto answer = QMessageBox::question(
+            this, windowTitle(),
+            tr("%1 step(s) have a comment that was typed but not added yet.\n\nAdd these comments before exporting?")
+                .arg(draftIds.size()),
+            QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Yes);
+        if (answer == QMessageBox::Cancel)
+            return;
+        if (answer == QMessageBox::Yes) {
+            for (int id : draftIds) {
+                m_rec->addStepComment(m_rec->indexOfStep(id), m_drafts.take(id));
+                if (id == m_shownStepId)
+                    m_commentInput->clear();
+            }
+        }
+    }
+
     if (m_rec->hasPendingGifs()) {
         QMessageBox::information(this, windowTitle(),
                                  tr("Some GIF animations are still being encoded. Please try again in a moment."));
@@ -489,6 +578,9 @@ QString MainWindow::itemText(int index) const
     const QString brief = s.brief.trimmed().isEmpty() ? s.description.section(QLatin1Char('\n'), 0, 0) : s.brief;
     QString text = (s.action == QLatin1String("Comment") ? tr("Comment %1").arg(index + 1) : tr("Step %1").arg(index + 1))
                  + QStringLiteral(": ") + brief;
+    if (!s.comments.isEmpty())
+        text += QStringLiteral("\n\U0001F4AC ") + (s.comments.size() == 1 ? tr("1 comment")
+                                                                         : tr("%1 comments").arg(s.comments.size()));
     if (s.gifPending)
         text += tr("  [capturing GIF…]");
     return text;
@@ -502,7 +594,10 @@ void MainWindow::updateItem(int index)
     const Step &s = m_rec->steps().at(index);
     item->setText(itemText(index));
     item->setIcon(thumbnail(s.image));
-    item->setToolTip(s.description);
+    QString tip = s.description;
+    for (const StepComment &c : s.comments)
+        tip += QStringLiteral("\n\u2022 ") + c.text;
+    item->setToolTip(tip);
 }
 
 void MainWindow::renumber()
@@ -545,8 +640,8 @@ void MainWindow::showStep(int index)
 {
     const bool valid = index >= 0 && index < m_rec->steps().size();
     m_actDelete->setEnabled(valid);
-    m_note->setEnabled(valid);
     m_brief->setEnabled(valid);
+    m_commentInput->setEnabled(valid);
 
     const Step *s = valid ? &m_rec->steps().at(index) : nullptr;
     const int id = s ? s->id : 0;
@@ -565,15 +660,25 @@ void MainWindow::showStep(int index)
         m_image->clear();
         m_previewSize = QSize();
     }
+    if (id != m_shownStepId) {
+        // Keep an unsent comment with its step when the selection changes.
+        if (m_shownStepId) {
+            const QString draft = m_commentInput->toPlainText();
+            if (draft.trimmed().isEmpty())
+                m_drafts.remove(m_shownStepId);
+            else
+                m_drafts.insert(m_shownStepId, draft);
+        }
+        m_commentInput->setPlainText(m_drafts.value(id));
+    }
     m_shownStepId = id;
+    refreshComments(s);
 
     if (!s) {
         m_stepTitle->setText(tr("No step selected"));
         m_stepDesc->setText(tr("Choose what to record (entire screen or one program), pick screenshots or animated "
                                "GIFs, then press Start Record. Every click, shortcut and typed text becomes a "
-                               "step. Stop, review, add notes and export the report."));
-        QSignalBlocker block(m_note);
-        m_note->clear();
+                               "step. Select a step to add comments to it, then export the report."));
         m_brief->clear();
         return;
     }
@@ -585,10 +690,6 @@ void MainWindow::showStep(int index)
     if (m_brief->text() != s->brief)
         m_brief->setText(s->brief);
     m_stepDesc->setText(s->description);
-    if (m_note->toPlainText() != s->note) {
-        QSignalBlocker block(m_note);
-        m_note->setPlainText(s->note);
-    }
 
     if (!sameMedia) {
         if (!s->gif.isEmpty()) {
@@ -606,6 +707,67 @@ void MainWindow::showStep(int index)
         }
     }
     fitPreview();
+}
+
+void MainWindow::refreshComments(const Step *s)
+{
+    const int n = s ? s->comments.size() : 0;
+    m_commentsTitle->setText(n ? tr("Comments (%1)").arg(n) : tr("Comments"));
+    const int keep = m_comments->currentRow();
+    m_comments->clear();
+    if (s) {
+        for (const StepComment &c : s->comments)
+            m_comments->addItem(QStringLiteral("%1   %2").arg(c.time.toString(QStringLiteral("HH:mm:ss")), c.text));
+    }
+    if (n == 0 && s)
+    {
+        auto *empty = new QListWidgetItem(tr("No comment yet."), m_comments);
+        empty->setFlags(Qt::NoItemFlags);
+    }
+    m_comments->setCurrentRow(keep < n ? keep : -1);
+    const bool sel = n > 0 && m_comments->currentRow() >= 0;
+    m_editCommentBtn->setEnabled(sel);
+    m_deleteCommentBtn->setEnabled(sel);
+    m_addCommentBtn->setEnabled(s && !m_commentInput->toPlainText().trimmed().isEmpty());
+}
+
+void MainWindow::addStepComment()
+{
+    const int row = m_list->currentRow();
+    const QString text = m_commentInput->toPlainText().trimmed();
+    if (row < 0 || text.isEmpty())
+        return;
+    m_commentInput->clear();
+    m_drafts.remove(m_shownStepId);
+    m_rec->addStepComment(row, text);
+    m_unsaved = true;
+}
+
+void MainWindow::editStepComment()
+{
+    const int row = m_list->currentRow();
+    const int c = m_comments->currentRow();
+    if (row < 0 || c < 0 || c >= m_rec->steps().at(row).comments.size())
+        return;
+    bool ok = false;
+    const QString text = askText(this, tr("Edit comment"), tr("Comment (leave empty to delete it):"),
+                                 m_rec->steps().at(row).comments.at(c).text, &ok);
+    if (!ok)
+        return;
+    m_rec->editStepComment(row, c, text);
+    m_unsaved = true;
+}
+
+void MainWindow::deleteStepComment()
+{
+    const int row = m_list->currentRow();
+    const int c = m_comments->currentRow();
+    if (row < 0 || c < 0 || c >= m_rec->steps().at(row).comments.size())
+        return;
+    if (QMessageBox::question(this, windowTitle(), tr("Delete this comment?")) != QMessageBox::Yes)
+        return;
+    m_rec->removeStepComment(row, c);
+    m_unsaved = true;
 }
 
 void MainWindow::fitPreview()
@@ -628,6 +790,13 @@ void MainWindow::fitPreview()
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
+    if (watched == m_commentInput && event->type() == QEvent::KeyPress) {
+        auto *ke = static_cast<QKeyEvent *>(event);
+        if ((ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter) && (ke->modifiers() & Qt::ControlModifier)) {
+            addStepComment();
+            return true;
+        }
+    }
     if (watched == m_scroll->viewport() && event->type() == QEvent::Resize)
         QTimer::singleShot(0, this, &MainWindow::fitPreview);
     return QMainWindow::eventFilter(watched, event);

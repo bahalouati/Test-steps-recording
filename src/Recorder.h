@@ -53,7 +53,10 @@ public:
     // Comments: grab first (before a dialog covers the screen), then add.
     QImage grabForComment() const;
     void addComment(const QString &text, const QImage &image);
-    void setNote(int index, const QString &note);
+    // Comments attached to a step (several per step are allowed).
+    void addStepComment(int index, const QString &text);
+    void editStepComment(int index, int commentIndex, const QString &text);
+    void removeStepComment(int index, int commentIndex);
     void setBrief(int index, const QString &brief);
     void removeStep(int index);
     void clear();

@@ -51,7 +51,11 @@ table.meta th,table.meta td{padding:8px 12px;border-bottom:1px solid #e5e7eb;fon
 .step .desc{font-size:15px;font-weight:600;flex:1}
 .step .detail{margin:10px 16px 0;color:#4b5563;font-size:13px}
 .step .time{color:#6b7280;font-size:12px;white-space:nowrap}
-.step .note{margin:12px 16px 0;padding:8px 12px;background:#fffbeb;border-left:4px solid #f59e0b;font-size:14px}
+.step .comments{margin:12px 16px 0}
+.step .comments h3{margin:0 0 6px;font-size:13px;color:#92400e;text-transform:uppercase;letter-spacing:.04em}
+.step .comment{padding:8px 12px;background:#fffbeb;border-left:4px solid #f59e0b;font-size:14px;margin-bottom:6px}
+.step .comment .ct{color:#92400e;font-size:12px;font-weight:600;margin-right:8px}
+.summary .count{color:#b45309;font-size:12px;margin-left:6px}
 .step .shot{padding:16px;text-align:center}
 .step .shot img{max-width:100%;border:1px solid #d1d5db;box-shadow:0 1px 4px rgba(0,0,0,.12)}
 footer{color:#6b7280;font-size:12px;text-align:center;padding:24px}
@@ -102,7 +106,13 @@ QString buildHtml(const QList<Step> &steps, const ReportInfo &info,
 
     h += QStringLiteral("<div class=\"summary\"><h2>Steps</h2><ol>");
     for (int i = 0; i < steps.size(); ++i)
-        h += QStringLiteral("<li><a href=\"#step%1\">%2</a></li>").arg(i + 1).arg(esc(briefOf(steps[i])));
+    {
+        const int n = steps[i].comments.size();
+        const QString count = n ? QStringLiteral("<span class=\"count\">(%1 comment%2)</span>")
+                                      .arg(n).arg(n > 1 ? QStringLiteral("s") : QString())
+                                : QString();
+        h += QStringLiteral("<li><a href=\"#step%1\">%2</a>%3</li>").arg(i + 1).arg(esc(briefOf(steps[i])), count);
+    }
     h += QStringLiteral("</ol></div>");
 
     for (int i = 0; i < steps.size(); ++i) {
@@ -117,8 +127,13 @@ QString buildHtml(const QList<Step> &steps, const ReportInfo &info,
         h += QStringLiteral("<span class=\"time\">%1</span></div>").arg(s.time.toString(QStringLiteral("HH:mm:ss")));
         if (s.description.trimmed() != briefOf(s).trimmed())
             h += QStringLiteral("<div class=\"detail\">%1</div>").arg(multiline(s.description));
-        if (!s.note.trimmed().isEmpty())
-            h += QStringLiteral("<div class=\"note\">%1</div>").arg(multiline(s.note));
+        if (!s.comments.isEmpty()) {
+            h += QStringLiteral("<div class=\"comments\"><h3>Comments</h3>");
+            for (const StepComment &c : s.comments)
+                h += QStringLiteral("<div class=\"comment\"><span class=\"ct\">%1</span>%2</div>")
+                         .arg(c.time.toString(QStringLiteral("HH:mm:ss")), multiline(c.text));
+            h += QStringLiteral("</div>");
+        }
         const QString src = imageSrc(i, s);
         if (!src.isEmpty())
             h += QStringLiteral("<div class=\"shot\"><img src=\"%1\" alt=\"Step %2\"></div>").arg(src).arg(i + 1);

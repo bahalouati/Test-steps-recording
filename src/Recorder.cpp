@@ -604,10 +604,37 @@ void Recorder::addComment(const QString &text, const QImage &image)
     addStep(s, QRect(QPoint(0, 0), image.size()), false, QPoint(), false);
 }
 
-void Recorder::setNote(int index, const QString &note)
+void Recorder::addStepComment(int index, const QString &text)
 {
-    if (index >= 0 && index < m_steps.size())
-        m_steps[index].note = note;
+    if (index < 0 || index >= m_steps.size() || text.trimmed().isEmpty())
+        return;
+    m_steps[index].comments.append({QDateTime::currentDateTime(), text.trimmed()});
+    emit stepChanged(index);
+}
+
+void Recorder::editStepComment(int index, int commentIndex, const QString &text)
+{
+    if (index < 0 || index >= m_steps.size())
+        return;
+    QVector<StepComment> &c = m_steps[index].comments;
+    if (commentIndex < 0 || commentIndex >= c.size())
+        return;
+    if (text.trimmed().isEmpty())
+        c.removeAt(commentIndex);
+    else
+        c[commentIndex].text = text.trimmed();
+    emit stepChanged(index);
+}
+
+void Recorder::removeStepComment(int index, int commentIndex)
+{
+    if (index < 0 || index >= m_steps.size())
+        return;
+    QVector<StepComment> &c = m_steps[index].comments;
+    if (commentIndex < 0 || commentIndex >= c.size())
+        return;
+    c.removeAt(commentIndex);
+    emit stepChanged(index);
 }
 
 void Recorder::setBrief(int index, const QString &brief)

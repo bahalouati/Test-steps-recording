@@ -3,6 +3,7 @@
 #include "Recorder.h"
 #include "ReportExporter.h"
 
+#include <QHash>
 #include <QMainWindow>
 
 class QAction;
@@ -15,6 +16,7 @@ class QListWidget;
 class QListWidgetItem;
 class QMovie;
 class QPlainTextEdit;
+class QPushButton;
 class QScrollArea;
 
 class MainWindow : public QMainWindow
@@ -34,6 +36,9 @@ private slots:
     void togglePause();
     void stopRecording();
     void addComment();
+    void addStepComment();
+    void editStepComment();
+    void deleteStepComment();
     void deleteStep();
     void clearSteps();
     void exportReport(bool folder);
@@ -54,6 +59,7 @@ private:
     QString itemText(int index) const;
     void renumber();
     void showStep(int index);
+    void refreshComments(const Step *s);
     void fitPreview();
     void updateStatus();
     bool confirmDiscard(const QString &question);
@@ -86,7 +92,13 @@ private:
     QLabel *m_stepDesc = nullptr;
     QScrollArea *m_scroll = nullptr;
     QLabel *m_image = nullptr;
-    QPlainTextEdit *m_note = nullptr;
+    QLabel *m_commentsTitle = nullptr;
+    QListWidget *m_comments = nullptr;
+    QPlainTextEdit *m_commentInput = nullptr;
+    QPushButton *m_addCommentBtn = nullptr;
+    QPushButton *m_editCommentBtn = nullptr;
+    QPushButton *m_deleteCommentBtn = nullptr;
+    QHash<int, QString> m_drafts;  // unsent comment text per step id
     QLabel *m_status = nullptr;
 
     QMovie *m_movie = nullptr;

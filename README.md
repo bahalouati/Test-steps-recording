@@ -30,8 +30,18 @@ and export an HTML report to attach to a test report or bug ticket.
 - **Keyboard**: typed text is grouped into one step (`Typed "john.doe[Tab]secret[Enter]"`).
   Shortcuts get their own steps (`Pressed Ctrl+S`). Turn on **Hide typed text**
   to replace characters with `•` when typing passwords.
-- **Pause / Resume**, **Add Comment** (takes a screenshot and attaches your text),
-  a **note** on every step (expected / actual result), and **Delete Step**.
+- **Comments on every step**: select a step and type in the **Comments** box
+  under the preview (Ctrl+Enter or *Add comment*). A step can have any number
+  of comments, each with a time stamp.
+  - Double-click a comment (or click *Edit*) to change it; *Delete* removes it.
+  - You can comment while recording: the newest step is selected
+    automatically, and typing in the recorder never creates steps.
+  - The step list shows how many comments each step has (💬 2 comments).
+  - Text you typed but did not add stays with its step. Export asks whether to
+    add it, so nothing is lost.
+- **Comment Step** inserts a separate step made of a screenshot and your text,
+  for things that are not a click (like PSR's *Add Comment*).
+- **Pause / Resume** and **Delete Step**.
 - Clicks on the recorder's own window are never recorded.
 - **Export**
   - *Export HTML*: one self-contained `.html` file with all images embedded.
@@ -39,6 +49,8 @@ and export an HTML report to attach to a test report or bug ticket.
   - *Export Folder*: `index.html` plus `images/step_001.png|gif`...
   - The report header lists title, tester, application under test, description,
     date and duration, OS, computer name and screen layout.
+  - Each step shows its comments under the heading. The step list at the top
+    shows the comment count per step.
 
 ## Building
 
@@ -78,10 +90,11 @@ Wayland the app shows an error at startup.
    program window. Click ⟳ to refresh the window list.
 2. Choose **Capture:** *Screenshot per step* or *Animated GIF per step*.
 3. Click **Start Record** and run the test scenario.
-4. Use **Add Comment** to point out a defect, or **Pause** for actions that should
-   not be recorded.
-5. Click **Stop**, then review the steps. Adjust the **Brief** description
-   if needed and type notes under the preview.
+4. Comment on any step from the **Comments** box, during or after recording.
+   Use **Comment Step** to insert a standalone comment, and **Pause** for actions
+   that should not be recorded.
+5. Click **Stop**, then review the steps. Adjust the **Brief** description and
+   add or edit comments as needed.
 6. Click **Export HTML** or **Export Folder**, then fill in the title, tester,
    application and description.
 
