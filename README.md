@@ -25,7 +25,8 @@ and export an HTML report to attach to a test report or bug ticket.
   the step list, the report's table of contents and each step's heading.
 - **Detailed description** under the brief, like PSR's, e.g.
   `Left click on "Save" (button) in "Untitled - Notepad" (notepad.exe)`.
-  On Windows the clicked control's name and type come from UI Automation.
+  On Windows the clicked control's name and type come from the Windows
+  accessibility API (MSAA, which also covers UI Automation based apps).
 - Double-clicks are merged into one step. Drags show an arrow from start to drop point.
 - **Keyboard**: typed text is grouped into one step (`Typed "john.doe[Tab]secret[Enter]"`).
   Shortcuts get their own steps (`Pressed Ctrl+S`). Turn on **Hide typed text**
@@ -111,7 +112,7 @@ src/
   Dialogs.*              settings and report information dialogs
   InputHook.h            global mouse/keyboard hook interface
   Platform.h             window list, window under cursor, screen grab, UI element name
-  platform/*_win.cpp     Windows: WH_MOUSE_LL / WH_KEYBOARD_LL hooks, BitBlt, DWM, UI Automation
+  platform/*_win.cpp     Windows: WH_MOUSE_LL / WH_KEYBOARD_LL hooks, BitBlt, DWM, MSAA (oleacc)
   platform/*_x11.cpp     Linux/X11: XRecord, EWMH window properties
 ```
 

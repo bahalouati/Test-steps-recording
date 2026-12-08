@@ -16,17 +16,11 @@
 #include <QHash>
 
 #include <windows.h>
-// COM / OLE must be declared before the UI Automation headers (they use the
-// `interface` keyword and BSTR/SAFEARRAY), even if WIN32_LEAN_AND_MEAN is set.
 #include <objbase.h>
 #include <ole2.h>
 #include <oleauto.h>
+#include <oleacc.h>   // MSAA: name / role of the control under the mouse
 #include <dwmapi.h>
-
-#if __has_include(<uiautomation.h>)
-#  include <uiautomation.h>
-#  define STEPREC_HAS_UIA 1
-#endif
 
 namespace Platform {
 namespace {
@@ -111,25 +105,6 @@ BOOL CALLBACK enumProc(HWND h, LPARAM lp)
     return TRUE;
 }
 
-#ifdef STEPREC_HAS_UIA
-// GUIDs spelled out so we do not depend on uuid.lib / import libraries.
-const GUID kClsidCUIAutomation = {0xff48dba4, 0x60ef, 0x4201, {0xaa, 0x87, 0x54, 0x10, 0x3e, 0xef, 0x59, 0x4e}};
-const GUID kIidIUIAutomation = {0x30cbe57d, 0xd9d0, 0x452a, {0xab, 0x13, 0x7a, 0xc5, 0xac, 0x48, 0x25, 0xee}};
-
-IUIAutomation *automation()
-{
-    static IUIAutomation *uia = nullptr;
-    static bool tried = false;
-    if (!tried) {
-        tried = true;
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // no-op if Qt already did it
-        if (FAILED(CoCreateInstance(kClsidCUIAutomation, nullptr, CLSCTX_INPROC_SERVER, kIidIUIAutomation,
-                                    reinterpret_cast<void **>(&uia))))
-            uia = nullptr;
-    }
-    return uia;
-}
-
 QString takeBstr(BSTR s)
 {
     if (!s)
@@ -138,7 +113,13 @@ QString takeBstr(BSTR s)
     SysFreeString(s);
     return r;
 }
-#endif
+
+// Roles that describe a container rather than something the user clicked on.
+bool isGenericRole(long role)
+{
+    return role == ROLE_SYSTEM_CLIENT || role == ROLE_SYSTEM_WINDOW || role == ROLE_SYSTEM_PANE
+        || role == ROLE_SYSTEM_GROUPING || role == ROLE_SYSTEM_APPLICATION;
+}
 
 } // namespace
 
@@ -175,27 +156,35 @@ WindowInfo foregroundWindow()
 
 ElementInfo elementAt(const QPoint &pos)
 {
-#ifdef STEPREC_HAS_UIA
-    IUIAutomation *uia = automation();
-    if (!uia)
+    // Microsoft Active Accessibility. Windows bridges UI Automation providers
+    // (WPF, WinForms, UWP, Qt, browsers...) to it, so it covers modern apps too.
+    static const HRESULT comInit = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // no-op if Qt did it
+    Q_UNUSED(comInit);
+
+    IAccessible *acc = nullptr;
+    VARIANT child;
+    VariantInit(&child);
+    if (FAILED(AccessibleObjectFromPoint(POINT{pos.x(), pos.y()}, &acc, &child)) || !acc)
         return {};
-    IUIAutomationElement *el = nullptr;
-    if (FAILED(uia->ElementFromPoint(POINT{pos.x(), pos.y()}, &el)) || !el)
-        return {};
-    BSTR name = nullptr, type = nullptr;
-    el->get_CurrentName(&name);
-    el->get_CurrentLocalizedControlType(&type);
-    el->Release();
+
     ElementInfo info;
-    info.name = takeBstr(name).simplified();
-    info.type = takeBstr(type).simplified();
+    BSTR name = nullptr;
+    if (SUCCEEDED(acc->get_accName(child, &name)))
+        info.name = takeBstr(name).simplified();
+    VARIANT role;
+    VariantInit(&role);
+    if (SUCCEEDED(acc->get_accRole(child, &role)) && role.vt == VT_I4 && !isGenericRole(role.lVal)) {
+        wchar_t buf[128];
+        const UINT n = GetRoleTextW(DWORD(role.lVal), buf, 128);
+        info.type = QString::fromWCharArray(buf, int(n)).simplified();
+    }
+    VariantClear(&role);
+    VariantClear(&child);
+    acc->Release();
+
     if (info.name.size() > 80)
         info.name = info.name.left(77) + QStringLiteral("...");
     return info;
-#else
-    Q_UNUSED(pos);
-    return {};
-#endif
 }
 
 QRect virtualDesktop()

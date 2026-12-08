@@ -47,7 +47,7 @@ if(WIN32)
         # Sources are UTF-8 (they contain characters such as \u2026 and \u2014).
         target_compile_options(StepRecorder PRIVATE /utf-8)
     endif()
-    target_link_libraries(StepRecorder PRIVATE user32 gdi32 dwmapi ole32 oleaut32)
+    target_link_libraries(StepRecorder PRIVATE user32 gdi32 dwmapi ole32 oleaut32 oleacc)
 else()
     target_include_directories(StepRecorder PRIVATE ${X11_INCLUDE_DIR})
     target_link_libraries(StepRecorder PRIVATE ${X11_LIBRARIES} ${X11_Xtst_LIB})
