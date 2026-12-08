@@ -42,7 +42,11 @@ target_link_libraries(StepRecorder PRIVATE Qt5::Widgets Qt5::Concurrent)
 target_compile_definitions(StepRecorder PRIVATE PROJECT_VERSION="${PROJECT_VERSION}")
 
 if(WIN32)
-    target_compile_definitions(StepRecorder PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_definitions(StepRecorder PRIVATE UNICODE _UNICODE NOMINMAX)
+    if(MSVC)
+        # Sources are UTF-8 (they contain characters such as \u2026 and \u2014).
+        target_compile_options(StepRecorder PRIVATE /utf-8)
+    endif()
     target_link_libraries(StepRecorder PRIVATE user32 gdi32 dwmapi ole32 oleaut32)
 else()
     target_include_directories(StepRecorder PRIVATE ${X11_INCLUDE_DIR})

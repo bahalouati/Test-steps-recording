@@ -1,3 +1,14 @@
+// Target Windows 10 APIs (DWM cloaking, QueryFullProcessImageName...) whatever
+// default the toolchain uses. Must come before any Windows header.
+#if !defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0A00
+#  undef _WIN32_WINNT
+#  define _WIN32_WINNT 0x0A00
+#endif
+#if !defined(WINVER) || WINVER < 0x0A00
+#  undef WINVER
+#  define WINVER 0x0A00
+#endif
+
 #include "InputHook.h"
 
 #include <windows.h>

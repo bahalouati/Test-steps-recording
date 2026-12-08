@@ -1,3 +1,14 @@
+// Target Windows 10 APIs (DWM cloaking, QueryFullProcessImageName...) whatever
+// default the toolchain uses. Must come before any Windows header.
+#if !defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0A00
+#  undef _WIN32_WINNT
+#  define _WIN32_WINNT 0x0A00
+#endif
+#if !defined(WINVER) || WINVER < 0x0A00
+#  undef WINVER
+#  define WINVER 0x0A00
+#endif
+
 #include "Platform.h"
 
 #include <QCoreApplication>
@@ -5,6 +16,11 @@
 #include <QHash>
 
 #include <windows.h>
+// COM / OLE must be declared before the UI Automation headers (they use the
+// `interface` keyword and BSTR/SAFEARRAY), even if WIN32_LEAN_AND_MEAN is set.
+#include <objbase.h>
+#include <ole2.h>
+#include <oleauto.h>
 #include <dwmapi.h>
 
 #if __has_include(<uiautomation.h>)
