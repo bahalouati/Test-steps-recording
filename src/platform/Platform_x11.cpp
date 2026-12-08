@@ -212,7 +212,7 @@ WindowInfo foregroundWindow()
     return active.isEmpty() ? WindowInfo() : makeInfo(Window(active.first()));
 }
 
-QString elementDescriptionAt(const QPoint &)
+ElementInfo elementAt(const QPoint &)
 {
     return {};  // AT-SPI support is not implemented
 }

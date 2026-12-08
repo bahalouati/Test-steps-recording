@@ -98,6 +98,34 @@ bool isCommitKey(int key)
         || (key >= Qt::Key_F1 && key <= Qt::Key_F35);
 }
 
+QString clip(QString s, int max)
+{
+    s = s.simplified();
+    return s.size() > max ? s.left(max - 1) + QChar(0x2026) : s;
+}
+
+// Short, human friendly window name for brief descriptions.
+QString shortWindowName(const Platform::WindowInfo &w)
+{
+    if (!w.isValid())
+        return QStringLiteral("the desktop");
+    if (!w.title.trimmed().isEmpty())
+        return QStringLiteral("\"%1\"").arg(clip(w.title, 40));
+    QString p = w.processName;
+    if (p.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive))
+        p.chop(4);
+    return p.isEmpty() ? QStringLiteral("a window") : p;
+}
+
+QString clickVerb(int button)
+{
+    switch (button) {
+    case InputHook::RightButton: return QStringLiteral("Right-click");
+    case InputHook::MiddleButton: return QStringLiteral("Middle-click");
+    default: return QStringLiteral("Click");
+    }
+}
+
 QSize fitWidth(const QSize &s, int maxWidth)
 {
     if (s.width() <= maxWidth || s.width() <= 0)
@@ -385,6 +413,9 @@ void Recorder::onMouseButton(const QPoint &pos, int button, bool pressed)
             return;
         Step &s = m_steps[idx];
         s.action = QStringLiteral("Drag");
+        if (!s.briefEdited)
+            s.brief = (button == InputHook::LeftButton ? QStringLiteral("Drag") : buttonWord(button) + QStringLiteral("-drag"))
+                    + m_press.briefTarget;
         s.description = QStringLiteral("%1-button drag%2, dropped %3 px right / %4 px down")
                             .arg(buttonWord(button), m_press.where)
                             .arg(pos.x() - m_press.pos.x())
@@ -414,6 +445,10 @@ void Recorder::onMouseButton(const QPoint &pos, int button, bool pressed)
             s.action = button == InputHook::LeftButton ? QStringLiteral("Double-click")
                                                        : buttonWord(button) + QStringLiteral(" double-click");
             s.description = s.action + m_lastClick.where;
+            if (!s.briefEdited)
+                s.brief = (button == InputHook::LeftButton ? QStringLiteral("Double-click")
+                                                           : clickVerb(button) + QStringLiteral(" twice"))
+                        + m_lastClick.briefTarget;
             emit stepChanged(idx);
         }
         m_press = m_lastClick;
@@ -425,10 +460,25 @@ void Recorder::onMouseButton(const QPoint &pos, int button, bool pressed)
     const QRect region = regionFor(w, pos);
     Step s;
     s.image = Platform::grab(region);  // grab first: the UI may change any moment
-    const QString element = Platform::elementDescriptionAt(pos);
-    const QString where = (element.isEmpty() ? QString() : QStringLiteral(" on ") + element)
+    const Platform::ElementInfo el = Platform::elementAt(pos);
+    QString elementText;   // for the detailed sentence
+    QString briefTarget;   // for the brief: what was clicked
+    if (!el.name.isEmpty()) {
+        elementText = el.type.isEmpty() ? QStringLiteral("\"%1\"").arg(el.name)
+                                        : QStringLiteral("\"%1\" (%2)").arg(el.name, el.type);
+        briefTarget = QStringLiteral(" \"%1\"").arg(clip(el.name, 50));
+        if (!el.type.isEmpty())
+            briefTarget += QLatin1Char(' ') + el.type;
+    } else if (!el.type.isEmpty()) {
+        elementText = QStringLiteral("a %1").arg(el.type);
+        briefTarget = QStringLiteral(" a %1 in %2").arg(el.type, shortWindowName(w));
+    } else {
+        briefTarget = QStringLiteral(" in ") + shortWindowName(w);
+    }
+    const QString where = (elementText.isEmpty() ? QString() : QStringLiteral(" on ") + elementText)
                         + QStringLiteral(" in ") + describeWindow(w);
     s.action = buttonWord(button) + QStringLiteral(" click");
+    s.brief = clickVerb(button) + briefTarget;
     s.description = s.action + where;
     s.program = w.processName;
     s.windowTitle = w.title;
@@ -441,6 +491,7 @@ void Recorder::onMouseButton(const QPoint &pos, int button, bool pressed)
     m_press.region = region;
     m_press.t = now;
     m_press.where = where;
+    m_press.briefTarget = briefTarget;
     m_lastClick = m_press;
 }
 
@@ -464,7 +515,7 @@ void Recorder::onKeyPressed(int key, const QString &text, Qt::KeyboardModifiers 
         if (!k && !text.isEmpty())
             k = text.at(0).toUpper().unicode();
         const QString combo = QKeySequence(int(mods) | k).toString(QKeySequence::NativeText);
-        addKeyboardStep(QStringLiteral("Keyboard shortcut"),
+        addKeyboardStep(QStringLiteral("Keyboard shortcut"), QStringLiteral("Press %1").arg(combo),
                         QStringLiteral("Pressed %1 in %2").arg(combo, describeWindow(fg)), fg);
         return;
     }
@@ -507,21 +558,26 @@ void Recorder::flushTyping()
     }
     const bool singleKey = typed.startsWith(QLatin1Char('[')) && typed.endsWith(QLatin1Char(']'))
                         && typed.count(QLatin1Char('[')) == 1;
-    if (singleKey)
-        addKeyboardStep(QStringLiteral("Key press"),
-                        QStringLiteral("Pressed %1 in %2").arg(typed.mid(1, typed.size() - 2), describeWindow(w)), w);
-    else
+    if (singleKey) {
+        const QString key = typed.mid(1, typed.size() - 2);
+        addKeyboardStep(QStringLiteral("Key press"), QStringLiteral("Press %1").arg(key),
+                        QStringLiteral("Pressed %1 in %2").arg(key, describeWindow(w)), w);
+    } else {
         addKeyboardStep(QStringLiteral("Keyboard input"),
+                        QStringLiteral("Type \"%1\" in %2").arg(clip(typed, 40), shortWindowName(w)),
                         QStringLiteral("Typed \"%1\" in %2").arg(typed, describeWindow(w)), w);
+    }
 }
 
-void Recorder::addKeyboardStep(const QString &action, const QString &description, const Platform::WindowInfo &w)
+void Recorder::addKeyboardStep(const QString &action, const QString &brief, const QString &description,
+                               const Platform::WindowInfo &w)
 {
     const QPoint anchor = w.rect.isValid() ? w.rect.center() : QCursor::pos();
     const QRect region = regionFor(w, anchor);
     Step s;
     s.image = Platform::grab(region);
     s.action = action;
+    s.brief = brief;
     s.description = description;
     s.program = w.processName;
     s.windowTitle = w.title;
@@ -542,6 +598,7 @@ void Recorder::addComment(const QString &text, const QImage &image)
 {
     Step s;
     s.action = QStringLiteral("Comment");
+    s.brief = clip(text.section(QLatin1Char('\n'), 0, 0), 60);
     s.description = text;
     s.image = image;
     addStep(s, QRect(QPoint(0, 0), image.size()), false, QPoint(), false);
@@ -551,6 +608,14 @@ void Recorder::setNote(int index, const QString &note)
 {
     if (index >= 0 && index < m_steps.size())
         m_steps[index].note = note;
+}
+
+void Recorder::setBrief(int index, const QString &brief)
+{
+    if (index >= 0 && index < m_steps.size()) {
+        m_steps[index].brief = brief;
+        m_steps[index].briefEdited = true;
+    }
 }
 
 void Recorder::removeStep(int index)

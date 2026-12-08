@@ -19,7 +19,11 @@ and export an HTML report to attach to a test report or bug ticket.
   - *Animated GIF per step*: a short clip from *N* s before to *M* s after each
     action, with the mouse cursor and a click marker drawn in. Frame rate,
     duration and width can be set in **Settings**.
-- **Step descriptions** like PSR's, e.g.
+- **Brief description for every step**: a short one-line summary generated
+  automatically, e.g. `Click "Save" button`, `Type "john.doe" in "Login"`,
+  `Press Ctrl+S`. Edit it in the **Brief** field under the step. It is used in
+  the step list, the report's table of contents and each step's heading.
+- **Detailed description** under the brief, like PSR's, e.g.
   `Left click on "Save" (button) in "Untitled - Notepad" (notepad.exe)`.
   On Windows the clicked control's name and type come from UI Automation.
 - Double-clicks are merged into one step. Drags show an arrow from start to drop point.
@@ -76,7 +80,8 @@ Wayland the app shows an error at startup.
 3. Click **Start Record** and run the test scenario.
 4. Use **Add Comment** to point out a defect, or **Pause** for actions that should
    not be recorded.
-5. Click **Stop**, then review the steps and type notes under the preview.
+5. Click **Stop**, then review the steps. Adjust the **Brief** description
+   if needed and type notes under the preview.
 6. Click **Export HTML** or **Export Folder**, then fill in the title, tester,
    application and description.
 

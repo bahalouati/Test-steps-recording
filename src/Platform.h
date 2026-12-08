@@ -28,9 +28,15 @@ WindowInfo windowInfo(quintptr id);           // refreshed info (rect, title) of
 WindowInfo topLevelWindowAt(const QPoint &pos);
 WindowInfo foregroundWindow();
 
-// Accessibility description of the UI element under the point, e.g. "\"Save\" (button)".
-// Empty when not available.
-QString elementDescriptionAt(const QPoint &pos);
+// Accessibility information of the UI element under the point
+// (e.g. name "Save", type "button"). Empty when not available.
+struct ElementInfo
+{
+    QString name;
+    QString type;
+    bool isEmpty() const { return name.isEmpty() && type.isEmpty(); }
+};
+ElementInfo elementAt(const QPoint &pos);
 
 QRect virtualDesktop();
 QImage grab(const QRect &rect);

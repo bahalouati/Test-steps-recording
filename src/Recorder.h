@@ -54,6 +54,7 @@ public:
     QImage grabForComment() const;
     void addComment(const QString &text, const QImage &image);
     void setNote(int index, const QString &note);
+    void setBrief(int index, const QString &brief);
     void removeStep(int index);
     void clear();
 
@@ -96,7 +97,8 @@ private:
     bool accepts(const Platform::WindowInfo &w) const;
     QRect regionFor(const Platform::WindowInfo &w, const QPoint &pos) const;
     int addStep(Step step, const QRect &region, bool hasClick, const QPoint &click, bool allowGif = true);
-    void addKeyboardStep(const QString &action, const QString &description, const Platform::WindowInfo &w);
+    void addKeyboardStep(const QString &action, const QString &brief, const QString &description,
+                         const Platform::WindowInfo &w);
     void addFrameToPending(PendingGif &p, const Frame &f);
     void finalizeGif(PendingGif p);
     void finalizeAllGifs();
@@ -111,7 +113,7 @@ private:
     QElapsedTimer m_clock;
 
     // click bookkeeping (double-click / drag detection)
-    struct Press { bool valid = false; int stepId = 0; int button = 0; QPoint pos; QRect region; qint64 t = 0; QString where; };
+    struct Press { bool valid = false; int stepId = 0; int button = 0; QPoint pos; QRect region; qint64 t = 0; QString where; QString briefTarget; };
     Press m_press;
     Press m_lastClick;
 

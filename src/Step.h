@@ -11,7 +11,9 @@ struct Step
     int id = 0;               // stable id (indices shift when steps are deleted)
     QDateTime time;
     QString action;           // short label: "Left click", "Keyboard input", "Comment", ...
-    QString description;      // full sentence shown in the report
+    QString brief;            // short one-line summary, e.g. Click "Save" button (editable)
+    QString description;      // full detailed sentence
+    bool briefEdited = false; // the tester rewrote the brief: never overwrite it
     QString note;             // free text added by the tester (expected result, remark...)
     QString program;          // process name of the target window
     QString windowTitle;

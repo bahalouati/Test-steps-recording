@@ -14,6 +14,7 @@
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QMovie>
@@ -163,8 +164,25 @@ void MainWindow::buildUi()
     f.setPointSizeF(f.pointSizeF() * 1.25);
     f.setBold(true);
     m_stepTitle->setFont(f);
+    m_brief = new QLineEdit(right);
+    m_brief->setPlaceholderText(tr("Brief description of this step"));
+    m_brief->setToolTip(tr("Short one-line summary shown in the step list and as the step heading in the report. "
+                           "Generated automatically; edit it as you like."));
+    QFont bf = m_brief->font();
+    bf.setPointSizeF(bf.pointSizeF() * 1.1);
+    m_brief->setFont(bf);
+    connect(m_brief, &QLineEdit::textEdited, this, [this](const QString &text) {
+        const int row = m_list->currentRow();
+        if (row < 0)
+            return;
+        m_rec->setBrief(row, text);
+        if (QListWidgetItem *item = m_list->item(row))
+            item->setText(itemText(row));
+        m_unsaved = true;
+    });
     m_stepDesc = new QLabel(right);
     m_stepDesc->setWordWrap(true);
+    m_stepDesc->setStyleSheet(QStringLiteral("color: palette(mid)"));
     m_stepDesc->setTextFormat(Qt::PlainText);
     m_stepDesc->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_scroll = new QScrollArea(right);
@@ -185,7 +203,11 @@ void MainWindow::buildUi()
             m_unsaved = true;
         }
     });
+    auto *briefRow = new QHBoxLayout;
+    briefRow->addWidget(new QLabel(tr("Brief:"), right));
+    briefRow->addWidget(m_brief, 1);
     rl->addWidget(m_stepTitle);
+    rl->addLayout(briefRow);
     rl->addWidget(m_stepDesc);
     rl->addWidget(m_scroll, 1);
     rl->addWidget(m_note);
@@ -461,17 +483,24 @@ void MainWindow::onStateChanged(Recorder::State state)
     updateStatus();
 }
 
+QString MainWindow::itemText(int index) const
+{
+    const Step &s = m_rec->steps().at(index);
+    const QString brief = s.brief.trimmed().isEmpty() ? s.description.section(QLatin1Char('\n'), 0, 0) : s.brief;
+    QString text = (s.action == QLatin1String("Comment") ? tr("Comment %1").arg(index + 1) : tr("Step %1").arg(index + 1))
+                 + QStringLiteral(": ") + brief;
+    if (s.gifPending)
+        text += tr("  [capturing GIF…]");
+    return text;
+}
+
 void MainWindow::updateItem(int index)
 {
     QListWidgetItem *item = m_list->item(index);
     if (!item || index >= m_rec->steps().size())
         return;
     const Step &s = m_rec->steps().at(index);
-    QString text = (s.action == QLatin1String("Comment") ? tr("Comment %1").arg(index + 1) : tr("Step %1").arg(index + 1))
-                 + QStringLiteral(": ") + s.description.section(QLatin1Char('\n'), 0, 0);
-    if (s.gifPending)
-        text += tr("  [capturing GIF…]");
-    item->setText(text);
+    item->setText(itemText(index));
     item->setIcon(thumbnail(s.image));
     item->setToolTip(s.description);
 }
@@ -517,6 +546,7 @@ void MainWindow::showStep(int index)
     const bool valid = index >= 0 && index < m_rec->steps().size();
     m_actDelete->setEnabled(valid);
     m_note->setEnabled(valid);
+    m_brief->setEnabled(valid);
 
     const Step *s = valid ? &m_rec->steps().at(index) : nullptr;
     const int id = s ? s->id : 0;
@@ -544,6 +574,7 @@ void MainWindow::showStep(int index)
                                "step. Stop, review, add notes and export the report."));
         QSignalBlocker block(m_note);
         m_note->clear();
+        m_brief->clear();
         return;
     }
 
@@ -551,6 +582,8 @@ void MainWindow::showStep(int index)
                              .arg(s->action == QLatin1String("Comment") ? tr("Comment") : tr("Step"))
                              .arg(index + 1)
                              .arg(s->action, s->time.toString(QStringLiteral("HH:mm:ss"))));
+    if (m_brief->text() != s->brief)
+        m_brief->setText(s->brief);
     m_stepDesc->setText(s->description);
     if (m_note->toPlainText() != s->note) {
         QSignalBlocker block(m_note);

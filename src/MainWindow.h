@@ -10,6 +10,7 @@ class QBuffer;
 class QCheckBox;
 class QComboBox;
 class QLabel;
+class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
 class QMovie;
@@ -50,6 +51,7 @@ private:
     void saveSettings() const;
     Recorder::Options optionsFromUi() const;
     void updateItem(int index);
+    QString itemText(int index) const;
     void renumber();
     void showStep(int index);
     void fitPreview();
@@ -80,6 +82,7 @@ private:
 
     QListWidget *m_list = nullptr;
     QLabel *m_stepTitle = nullptr;
+    QLineEdit *m_brief = nullptr;
     QLabel *m_stepDesc = nullptr;
     QScrollArea *m_scroll = nullptr;
     QLabel *m_image = nullptr;

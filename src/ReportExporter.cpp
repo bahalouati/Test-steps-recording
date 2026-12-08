@@ -49,6 +49,7 @@ table.meta th,table.meta td{padding:8px 12px;border-bottom:1px solid #e5e7eb;fon
 .step .num{background:#1d4ed8;color:#fff;font-weight:700;border-radius:4px;padding:2px 10px;font-size:14px}
 .step .num.comment{background:#b45309}
 .step .desc{font-size:15px;font-weight:600;flex:1}
+.step .detail{margin:10px 16px 0;color:#4b5563;font-size:13px}
 .step .time{color:#6b7280;font-size:12px;white-space:nowrap}
 .step .note{margin:12px 16px 0;padding:8px 12px;background:#fffbeb;border-left:4px solid #f59e0b;font-size:14px}
 .step .shot{padding:16px;text-align:center}
@@ -56,6 +57,11 @@ table.meta th,table.meta td{padding:8px 12px;border-bottom:1px solid #e5e7eb;fon
 footer{color:#6b7280;font-size:12px;text-align:center;padding:24px}
 @media print{body{background:#fff}header{color:#000;background:#fff;border-bottom:2px solid #000}}
 )";
+
+QString briefOf(const Step &s)
+{
+    return s.brief.trimmed().isEmpty() ? s.description.section(QLatin1Char('\n'), 0, 0) : s.brief.trimmed();
+}
 
 QString buildHtml(const QList<Step> &steps, const ReportInfo &info,
                   const std::function<QString(int, const Step &)> &imageSrc)
@@ -96,7 +102,7 @@ QString buildHtml(const QList<Step> &steps, const ReportInfo &info,
 
     h += QStringLiteral("<div class=\"summary\"><h2>Steps</h2><ol>");
     for (int i = 0; i < steps.size(); ++i)
-        h += QStringLiteral("<li><a href=\"#step%1\">%2</a></li>").arg(i + 1).arg(esc(steps[i].description.section(QLatin1Char('\n'), 0, 0)));
+        h += QStringLiteral("<li><a href=\"#step%1\">%2</a></li>").arg(i + 1).arg(esc(briefOf(steps[i])));
     h += QStringLiteral("</ol></div>");
 
     for (int i = 0; i < steps.size(); ++i) {
@@ -107,8 +113,10 @@ QString buildHtml(const QList<Step> &steps, const ReportInfo &info,
                  .arg(comment ? QStringLiteral(" comment") : QString(),
                       comment ? QStringLiteral("Comment") : QStringLiteral("Step"))
                  .arg(i + 1);
-        h += QStringLiteral("<span class=\"desc\">%1</span>").arg(multiline(s.description));
+        h += QStringLiteral("<span class=\"desc\">%1</span>").arg(esc(briefOf(s)));
         h += QStringLiteral("<span class=\"time\">%1</span></div>").arg(s.time.toString(QStringLiteral("HH:mm:ss")));
+        if (s.description.trimmed() != briefOf(s).trimmed())
+            h += QStringLiteral("<div class=\"detail\">%1</div>").arg(multiline(s.description));
         if (!s.note.trimmed().isEmpty())
             h += QStringLiteral("<div class=\"note\">%1</div>").arg(multiline(s.note));
         const QString src = imageSrc(i, s);

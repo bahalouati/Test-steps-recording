@@ -157,7 +157,7 @@ WindowInfo foregroundWindow()
     return makeInfo(GetForegroundWindow());
 }
 
-QString elementDescriptionAt(const QPoint &pos)
+ElementInfo elementAt(const QPoint &pos)
 {
 #ifdef STEPREC_HAS_UIA
     IUIAutomation *uia = automation();
@@ -170,13 +170,12 @@ QString elementDescriptionAt(const QPoint &pos)
     el->get_CurrentName(&name);
     el->get_CurrentLocalizedControlType(&type);
     el->Release();
-    QString n = takeBstr(name).simplified();
-    const QString t = takeBstr(type).simplified();
-    if (n.size() > 80)
-        n = n.left(77) + QStringLiteral("...");
-    if (n.isEmpty())
-        return t.isEmpty() ? QString() : QStringLiteral("a %1").arg(t);
-    return t.isEmpty() ? QStringLiteral("\"%1\"").arg(n) : QStringLiteral("\"%1\" (%2)").arg(n, t);
+    ElementInfo info;
+    info.name = takeBstr(name).simplified();
+    info.type = takeBstr(type).simplified();
+    if (info.name.size() > 80)
+        info.name = info.name.left(77) + QStringLiteral("...");
+    return info;
 #else
     Q_UNUSED(pos);
     return {};
