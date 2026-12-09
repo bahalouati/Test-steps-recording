@@ -64,35 +64,27 @@ and export an HTML report to attach to a test report or bug ticket.
 
 ## Building
 
-Requirements: **Qt 5.10 or newer** (Qt 5.15 recommended), with the Widgets and
-Concurrent modules, CMake ≥ 3.10, and a C++17 compiler.
+Requirements: Windows 10 or later, **Qt 5.10 or newer** (Qt 5.15 recommended) with
+the Widgets and Concurrent modules, CMake ≥ 3.13, and **MSVC** (2017 or newer).
+32-bit and 64-bit builds are both supported.
 
-### Windows (main target)
-
-With Qt Creator, open `CMakeLists.txt` and build. From the command line,
-use a *Qt 5.15 (MSVC 2019 64-bit)* or *MinGW* prompt:
+With Qt Creator, choose a matching kit (for example *Desktop Qt 5.15.2 MSVC2019
+32bit*), open `CMakeLists.txt`, and build. From the command line, use an
+*x86 Native Tools Command Prompt for VS*:
 
 ```bat
-cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:\Qt\5.15.2\msvc2019_64
+cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:\Qt\5.15.2\msvc2019
 cmake --build build
-windeployqt build\StepRecorder.exe
+C:\Qt\5.15.2\msvc2019\bin\windeployqt build\StepRecorder.exe
 ```
 
 `windeployqt` copies the Qt DLLs and plugins next to the executable, including
 the `imageformats\qgif.dll` plugin that the in-app GIF preview needs. Copy the
 folder to the test machines; no installation is required.
 
-### Linux (X11)
-
-```sh
-sudo apt install qtbase5-dev libx11-dev libxtst-dev cmake g++
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-./build/StepRecorder
-```
-
-Linux needs an **X11** session, because it uses the XRecord extension. On
-Wayland the app shows an error at startup.
+**32-bit builds** are linked with `/LARGEADDRESSAWARE`, so on 64-bit Windows they
+can use 4 GB of memory instead of 2 GB. Screenshots are kept PNG-compressed in
+memory (about 0.3 MB per step instead of 8 MB or more), so long sessions fit easily.
 
 ## Usage
 
@@ -122,7 +114,6 @@ src/
   InputHook.h            global mouse/keyboard hook interface
   Platform.h             window list, window under cursor, screen grab, UI element name
   platform/*_win.cpp     Windows: WH_MOUSE_LL / WH_KEYBOARD_LL hooks, BitBlt, DWM, MSAA (oleacc)
-  platform/*_x11.cpp     Linux/X11: XRecord, EWMH window properties
 ```
 
 ## Notes and limitations
@@ -130,6 +121,8 @@ src/
 - **Elevated programs (Windows)**: Windows blocks hooks in a normal process from
   seeing input sent to programs that run as administrator. To record such a
   program, run Step Recorder as administrator too.
+- A 32-bit recorder can record 64-bit applications (and vice versa): the
+  low-level hooks and accessibility queries work across bitness.
 - **High-DPI**: the app works in physical pixels (`AA_DisableHighDpiScaling`)
   so that hook coordinates, window rectangles and screenshots match on
   mixed-DPI multi-monitor setups. As a result, the recorder's own UI is not scaled.
@@ -137,7 +130,5 @@ src/
   *one program* mode, choose their window from the list as usual.
 - **Animated GIF mode** keeps the last few seconds of the screen in memory.
   It uses more CPU than screenshot mode; lower the frame rate in **Settings** if needed.
-- On Linux, the clicked control's name is not available (AT-SPI is not
-  implemented), so click briefs use the picture around the click point.
 - Keyboard input is recorded system-wide (filtered to the target program in
   *one program* mode). Use **Hide typed text** or **Pause** when typing secrets.

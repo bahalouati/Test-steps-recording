@@ -29,8 +29,24 @@ struct Step
     QVector<StepComment> comments;  // any number of tester comments, in the order they were added
     QString program;          // process name of the target window
     QString windowTitle;
-    QImage image;             // still screenshot (always present, also used as thumbnail)
+    // Still screenshot. To keep memory low (32-bit builds), it is compressed to
+    // PNG in the background soon after the step is created: then `image` is
+    // emptied and `imagePng` holds it. Use picture() to get it either way.
+    QImage image;
+    QByteArray imagePng;
+    QSize imageSize;          // size of the screenshot
+    int imageVersion = 0;     // bumped whenever the screenshot changes
+    QImage thumbnail;         // small copy for the step list
     QImage elementImage;      // picture of the clicked control, shown where the brief says [icon]
     QByteArray gif;           // animated GIF bytes (only in GIF capture mode)
     bool gifPending = false;  // GIF still being captured / encoded
+
+    QImage picture() const
+    {
+        if (!image.isNull() || imagePng.isEmpty())
+            return image;
+        QImage decoded;
+        decoded.loadFromData(imagePng, "PNG");
+        return decoded;
+    }
 };

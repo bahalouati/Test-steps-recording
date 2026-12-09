@@ -108,5 +108,7 @@ private:
     QBuffer *m_movieBuffer = nullptr;
     QByteArray m_movieData;
     QSize m_previewSize;
+    QImage m_previewImage;          // decoded screenshot of the shown step
+    int m_shownImageVersion = 0;
     int m_shownStepId = 0;
 };

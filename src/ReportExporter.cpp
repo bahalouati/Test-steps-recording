@@ -21,6 +21,11 @@ QByteArray png(const QImage &img)
     return bytes;
 }
 
+QByteArray stepPng(const Step &s)
+{
+    return s.imagePng.isEmpty() ? png(s.image) : s.imagePng;
+}
+
 QString esc(const QString &s)
 {
     return s.toHtmlEscaped();
@@ -177,8 +182,8 @@ bool exportSingleFile(const QString &filePath, const QList<Step> &steps, const R
     const QString html = buildHtml(steps, info, [](int, const Step &s) -> QString {
         if (!s.gif.isEmpty())
             return QStringLiteral("data:image/gif;base64,") + QString::fromLatin1(s.gif.toBase64());
-        if (!s.image.isNull())
-            return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png(s.image).toBase64());
+        if (!s.image.isNull() || !s.imagePng.isEmpty())
+            return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(stepPng(s).toBase64());
         return {};
     }, [](int, const Step &s) -> QString {
         return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png(s.elementImage).toBase64());
@@ -201,9 +206,9 @@ bool exportFolder(const QString &dirPath, const QList<Step> &steps, const Report
         if (!s.gif.isEmpty()) {
             name = QStringLiteral("images/step_%1.gif").arg(i + 1, 3, 10, QLatin1Char('0'));
             data = s.gif;
-        } else if (!s.image.isNull()) {
+        } else if (!s.image.isNull() || !s.imagePng.isEmpty()) {
             name = QStringLiteral("images/step_%1.png").arg(i + 1, 3, 10, QLatin1Char('0'));
-            data = png(s.image);
+            data = stepPng(s);
         } else {
             return {};
         }

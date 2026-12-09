@@ -4,6 +4,7 @@
 #include "InputHook.h"
 
 #include <QApplication>
+#include <QBuffer>
 #include <QCursor>
 #include <QFutureWatcher>
 #include <QGuiApplication>
@@ -18,7 +19,8 @@
 
 namespace {
 
-constexpr int kMaxBufferWidth = 2560;   // rolling GIF buffer is downscaled beyond this width
+// Rolling GIF buffer is downscaled beyond this width (smaller in 32-bit builds: 2 GB address space).
+constexpr int kMaxBufferWidth = sizeof(void *) == 4 ? 1600 : 2560;
 constexpr int kMarkerFlashMs = 700;     // how long the click marker stays visible in GIFs
 constexpr int kDragThreshold = 20;      // pixels (manhattan) between press and release
 
@@ -418,8 +420,40 @@ int Recorder::addStep(Step step, const QRect &region, bool hasClick, const QPoin
     }
 
     m_steps.append(step);
+    imageChanged(m_steps.last());
     emit stepAdded(m_steps.size() - 1);
     return step.id;
+}
+
+void Recorder::imageChanged(Step &s)
+{
+    ++s.imageVersion;
+    s.imageSize = s.image.size();
+    s.thumbnail = s.image.isNull() ? QImage()
+                                   : s.image.scaled(QSize(320, 200), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    s.imagePng.clear();
+    if (s.image.isNull())
+        return;
+
+    const int id = s.id;
+    const int version = s.imageVersion;
+    const QImage image = s.image;  // shared copy, safe to read in another thread
+    auto *watcher = new QFutureWatcher<QByteArray>(this);
+    connect(watcher, &QFutureWatcher<QByteArray>::finished, this, [this, watcher, id, version] {
+        const int idx = indexOfStep(id);
+        if (idx >= 0 && m_steps[idx].imageVersion == version && !watcher->result().isEmpty()) {
+            m_steps[idx].imagePng = watcher->result();
+            m_steps[idx].image = QImage();  // free the uncompressed pixels
+        }
+        watcher->deleteLater();
+    });
+    watcher->setFuture(QtConcurrent::run([image] {
+        QByteArray bytes;
+        QBuffer buf(&bytes);
+        buf.open(QIODevice::WriteOnly);
+        image.save(&buf, "PNG");
+        return bytes;
+    }));
 }
 
 void Recorder::addFrameToPending(PendingGif &p, const Frame &f)
@@ -525,9 +559,15 @@ void Recorder::onMouseButton(const QPoint &pos, int button, bool pressed)
                             .arg(buttonWord(button), m_press.where)
                             .arg(pos.x() - m_press.pos.x())
                             .arg(pos.y() - m_press.pos.y());
-        if (!s.image.isNull() && !m_press.region.isEmpty()) {
-            QPainter p(&s.image);
-            drawArrow(p, m_press.pos - m_press.region.topLeft(), pos - m_press.region.topLeft());
+        if (!m_press.region.isEmpty()) {
+            QImage img = s.picture();
+            if (!img.isNull()) {
+                QPainter p(&img);
+                drawArrow(p, m_press.pos - m_press.region.topLeft(), pos - m_press.region.topLeft());
+                p.end();
+                s.image = img;
+                imageChanged(s);
+            }
         }
         m_lastClick.valid = false;
         emit stepChanged(idx);

@@ -105,6 +105,7 @@ private:
     void addFrameToPending(PendingGif &p, const Frame &f);
     void finalizeGif(PendingGif p);
     void finalizeAllGifs();
+    void imageChanged(Step &s);  // refresh thumbnail and compress the screenshot in the background
     void startFrameTimer();
     QString describeWindow(const Platform::WindowInfo &w) const;
 

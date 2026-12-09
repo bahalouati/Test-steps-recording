@@ -712,7 +712,7 @@ void MainWindow::updateItem(int index)
         return;
     const Step &s = m_rec->steps().at(index);
     updateItemText(index);
-    item->setIcon(thumbnail(s.image));
+    item->setIcon(thumbnail(s.thumbnail));
     item->setData(RoleControl, s.elementImage);
     QString tip = s.description;
     for (const StepComment &c : s.comments)
@@ -765,7 +765,8 @@ void MainWindow::showStep(int index)
 
     const Step *s = valid ? &m_rec->steps().at(index) : nullptr;
     const int id = s ? s->id : 0;
-    const bool sameMedia = s && id == m_shownStepId && m_movie && s->gif == m_movieData;
+    const bool sameMedia = s && id == m_shownStepId && s->imageVersion == m_shownImageVersion
+                        && (m_movie ? s->gif == m_movieData : s->gif.isEmpty());
 
     if (!sameMedia) {
         if (m_movie) {
@@ -779,6 +780,8 @@ void MainWindow::showStep(int index)
         }
         m_image->clear();
         m_previewSize = QSize();
+        m_previewImage = QImage();
+        m_shownImageVersion = s ? s->imageVersion : 0;
     }
     if (id != m_shownStepId) {
         // Keep an unsent comment with its step when the selection changes.
@@ -833,7 +836,8 @@ void MainWindow::showStep(int index)
             m_image->setMovie(m_movie);
             m_movie->start();
         } else {
-            m_previewSize = s->image.size();
+            m_previewImage = s->picture();
+            m_previewSize = m_previewImage.size();
         }
     }
     fitPreview();
@@ -910,11 +914,9 @@ void MainWindow::fitPreview()
         target.scale(avail, Qt::KeepAspectRatio);
     if (m_movie) {
         m_movie->setScaledSize(target);
-    } else if (m_shownStepId) {
-        const int idx = m_rec->indexOfStep(m_shownStepId);
-        if (idx >= 0)
-            m_image->setPixmap(QPixmap::fromImage(
-                m_rec->steps().at(idx).image.scaled(target, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+    } else if (!m_previewImage.isNull()) {
+        m_image->setPixmap(QPixmap::fromImage(
+            m_previewImage.scaled(target, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
     }
 }
 
