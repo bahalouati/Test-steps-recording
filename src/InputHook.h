@@ -4,7 +4,7 @@
 #include <QPoint>
 #include <QString>
 
-// System-wide mouse / keyboard listener (low level hooks on Windows, XRecord on X11).
+// System-wide mouse / keyboard listener (Windows low-level hooks).
 // Signals are always delivered in the GUI thread.
 class InputHook : public QObject
 {

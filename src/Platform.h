@@ -6,7 +6,7 @@
 #include <QRect>
 #include <QString>
 
-// Thin OS abstraction. All coordinates are physical, global desktop pixels.
+// Windows helpers. All coordinates are physical, global desktop pixels.
 namespace Platform {
 
 struct WindowInfo
@@ -20,7 +20,7 @@ struct WindowInfo
 };
 
 // Must be called once after QApplication is created. Returns false (and fills
-// error) when the current session is not supported (e.g. pure Wayland).
+// error) when the session is not supported.
 bool init(QString *error);
 
 QList<WindowInfo> topLevelWindows();          // windows the user can choose as a target

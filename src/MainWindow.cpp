@@ -284,8 +284,7 @@ void MainWindow::buildUi()
         if (row < 0)
             return;
         m_rec->setBrief(row, text);
-        if (QListWidgetItem *item = m_list->item(row))
-            updateItemText(row);
+        updateItemText(row);
         m_unsaved = true;
     });
     m_stepDesc = new QLabel(right);
