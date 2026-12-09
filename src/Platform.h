@@ -28,13 +28,19 @@ WindowInfo windowInfo(quintptr id);           // refreshed info (rect, title) of
 WindowInfo topLevelWindowAt(const QPoint &pos);
 WindowInfo foregroundWindow();
 
-// Accessibility information of the UI element under the point
-// (e.g. name "Save", type "button"). Empty when not available.
+// Accessibility information of the UI element under the point.
+// Everything is empty / Unknown when not available.
 struct ElementInfo
 {
-    QString name;
-    QString type;
-    bool isEmpty() const { return name.isEmpty() && type.isEmpty(); }
+    enum Kind { Unknown, Button, ComboBox, Edit, CheckBox, RadioButton, MenuItem, Tab,
+                ListItem, TreeItem, Link, Cell, Other };
+    Kind kind = Unknown;
+    QString name;     // accessible name, e.g. "Save"
+    QString type;     // localized role text, e.g. "push button"
+    QString value;    // current value, e.g. the text shown in a combo box
+    bool checked = false;
+    QRect bounds;     // on screen, global coordinates
+    bool isEmpty() const { return name.isEmpty() && type.isEmpty() && value.isEmpty(); }
 };
 ElementInfo elementAt(const QPoint &pos);
 

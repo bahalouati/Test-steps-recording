@@ -121,6 +121,107 @@ bool isGenericRole(long role)
         || role == ROLE_SYSTEM_GROUPING || role == ROLE_SYSTEM_APPLICATION;
 }
 
+// IID_IAccessible spelled out so no extra import library is needed.
+const IID kIidIAccessible = {0x618736e0, 0x3c3d, 0x11cf, {0x81, 0x0c, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+
+ElementInfo::Kind kindOf(long role)
+{
+    switch (role) {
+    case ROLE_SYSTEM_PUSHBUTTON: case ROLE_SYSTEM_BUTTONDROPDOWN: case ROLE_SYSTEM_BUTTONMENU:
+    case ROLE_SYSTEM_SPLITBUTTON: case ROLE_SYSTEM_BUTTONDROPDOWNGRID:
+        return ElementInfo::Button;
+    case ROLE_SYSTEM_COMBOBOX: return ElementInfo::ComboBox;
+    case ROLE_SYSTEM_TEXT: return ElementInfo::Edit;
+    case ROLE_SYSTEM_CHECKBUTTON: return ElementInfo::CheckBox;
+    case ROLE_SYSTEM_RADIOBUTTON: return ElementInfo::RadioButton;
+    case ROLE_SYSTEM_MENUITEM: return ElementInfo::MenuItem;
+    case ROLE_SYSTEM_PAGETAB: return ElementInfo::Tab;
+    case ROLE_SYSTEM_LISTITEM: return ElementInfo::ListItem;
+    case ROLE_SYSTEM_OUTLINEITEM: return ElementInfo::TreeItem;
+    case ROLE_SYSTEM_LINK: return ElementInfo::Link;
+    case ROLE_SYSTEM_CELL: return ElementInfo::Cell;
+    default: return isGenericRole(role) || role == 0 ? ElementInfo::Unknown : ElementInfo::Other;
+    }
+}
+
+VARIANT selfChild()
+{
+    VARIANT v;
+    VariantInit(&v);
+    v.vt = VT_I4;
+    v.lVal = CHILDID_SELF;
+    return v;
+}
+
+long roleOf(IAccessible *acc, VARIANT child)
+{
+    VARIANT r;
+    VariantInit(&r);
+    long role = 0;
+    if (SUCCEEDED(acc->get_accRole(child, &r)) && r.vt == VT_I4)
+        role = r.lVal;
+    VariantClear(&r);
+    return role;
+}
+
+long stateOf(IAccessible *acc, VARIANT child)
+{
+    VARIANT r;
+    VariantInit(&r);
+    long state = 0;
+    if (SUCCEEDED(acc->get_accState(child, &r)) && r.vt == VT_I4)
+        state = r.lVal;
+    VariantClear(&r);
+    return state;
+}
+
+QString nameOf(IAccessible *acc, VARIANT child)
+{
+    BSTR b = nullptr;
+    return SUCCEEDED(acc->get_accName(child, &b)) ? takeBstr(b).simplified() : QString();
+}
+
+QString valueOf(IAccessible *acc, VARIANT child)
+{
+    BSTR b = nullptr;
+    return SUCCEEDED(acc->get_accValue(child, &b)) ? takeBstr(b).simplified() : QString();
+}
+
+QRect boundsOf(IAccessible *acc, VARIANT child)
+{
+    long x = 0, y = 0, w = 0, h = 0;
+    if (FAILED(acc->accLocation(&x, &y, &w, &h, child)) || w <= 0 || h <= 0)
+        return {};
+    return QRect(int(x), int(y), int(w), int(h));
+}
+
+QString roleText(long role)
+{
+    if (!role || isGenericRole(role))
+        return {};
+    wchar_t buf[128];
+    const UINT n = GetRoleTextW(DWORD(role), buf, 128);
+    return QString::fromWCharArray(buf, int(n)).simplified();
+}
+
+// Parent of (acc, child). Returns a new reference in *parent.
+bool parentOf(IAccessible *acc, VARIANT child, IAccessible **parent, VARIANT *parentChild)
+{
+    *parentChild = selfChild();
+    *parent = nullptr;
+    if (child.vt == VT_I4 && child.lVal != CHILDID_SELF) {  // simple child: its parent is acc itself
+        acc->AddRef();
+        *parent = acc;
+        return true;
+    }
+    IDispatch *disp = nullptr;
+    if (FAILED(acc->get_accParent(&disp)) || !disp)
+        return false;
+    const HRESULT hr = disp->QueryInterface(kIidIAccessible, reinterpret_cast<void **>(parent));
+    disp->Release();
+    return SUCCEEDED(hr) && *parent;
+}
+
 } // namespace
 
 bool init(QString *)
@@ -168,22 +269,49 @@ ElementInfo elementAt(const QPoint &pos)
         return {};
 
     ElementInfo info;
-    BSTR name = nullptr;
-    if (SUCCEEDED(acc->get_accName(child, &name)))
-        info.name = takeBstr(name).simplified();
-    VARIANT role;
-    VariantInit(&role);
-    if (SUCCEEDED(acc->get_accRole(child, &role)) && role.vt == VT_I4 && !isGenericRole(role.lVal)) {
-        wchar_t buf[128];
-        const UINT n = GetRoleTextW(DWORD(role.lVal), buf, 128);
-        info.type = QString::fromWCharArray(buf, int(n)).simplified();
+    const long role = roleOf(acc, child);
+    info.kind = kindOf(role);
+    info.type = roleText(role);
+    if (info.kind != ElementInfo::Unknown) {  // a container's name is just the window title
+        info.name = nameOf(acc, child);
+        info.bounds = boundsOf(acc, child);
     }
-    VariantClear(&role);
+    if (info.kind == ElementInfo::CheckBox || info.kind == ElementInfo::RadioButton)
+        info.checked = stateOf(acc, child) & STATE_SYSTEM_CHECKED;
+
+    // A click on a combo box usually lands on its text part or its drop-down
+    // arrow: report the combo box itself, with the text it currently shows.
+    if (info.kind == ElementInfo::ComboBox || info.kind == ElementInfo::Button || info.kind == ElementInfo::Edit
+        || info.kind == ElementInfo::Unknown) {
+        IAccessible *cur = acc;
+        cur->AddRef();
+        VARIANT cc = child;
+        for (int depth = 0; depth < 4 && cur; ++depth) {
+            if (roleOf(cur, cc) == ROLE_SYSTEM_COMBOBOX) {
+                info.kind = ElementInfo::ComboBox;
+                info.type = roleText(ROLE_SYSTEM_COMBOBOX);
+                info.name = nameOf(cur, cc);
+                info.value = valueOf(cur, cc);
+                info.bounds = boundsOf(cur, cc);
+                break;
+            }
+            IAccessible *parent = nullptr;
+            VARIANT pc;
+            const bool ok = parentOf(cur, cc, &parent, &pc);
+            cur->Release();
+            cur = ok ? parent : nullptr;
+            cc = pc;
+        }
+        if (cur)
+            cur->Release();
+    }
     VariantClear(&child);
     acc->Release();
 
     if (info.name.size() > 80)
         info.name = info.name.left(77) + QStringLiteral("...");
+    if (info.value.size() > 80)
+        info.value = info.value.left(77) + QStringLiteral("...");
     return info;
 }
 

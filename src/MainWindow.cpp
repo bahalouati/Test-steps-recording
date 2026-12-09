@@ -28,7 +28,10 @@
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QAbstractTextDocumentLayout>
 #include <QStyle>
+#include <QStyledItemDelegate>
+#include <QTextDocument>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
@@ -38,6 +41,88 @@
 namespace {
 
 enum { RoleKind = Qt::UserRole, RoleWindow, RolePid };
+enum { RoleHtml = Qt::UserRole + 20, RoleControl };
+
+const QUrl kControlUrl(QStringLiteral("steprec://control"));
+
+// Step list entries are rich text, so the picture of the clicked control can
+// appear inline: "Step 3: Click the [picture] button".
+class StepDelegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        opt.text.clear();
+        QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);  // background, selection, thumbnail
+
+        const QRect textRect = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, opt.widget);
+        QTextDocument doc;
+        setup(doc, opt, index, textRect.width());
+        painter->save();
+        const qreal dy = std::max<qreal>(0, (textRect.height() - doc.size().height()) / 2);
+        painter->translate(textRect.left(), textRect.top() + dy);
+        QAbstractTextDocumentLayout::PaintContext ctx;
+        ctx.palette = opt.palette;
+        ctx.palette.setColor(QPalette::Text, opt.palette.color(opt.state & QStyle::State_Selected ? QPalette::HighlightedText
+                                                                                                 : QPalette::Text));
+        ctx.clip = QRectF(0, 0, textRect.width(), textRect.height());
+        painter->setClipRect(ctx.clip);
+        doc.documentLayout()->draw(painter, ctx);
+        painter->restore();
+    }
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        int width = 220;
+        if (auto *view = qobject_cast<const QAbstractItemView *>(opt.widget))
+            width = std::max(120, view->viewport()->width() - opt.decorationSize.width() - 24);
+        QTextDocument doc;
+        setup(doc, opt, index, width);
+        return QSize(width + opt.decorationSize.width() + 16,
+                     std::max(opt.decorationSize.height(), int(doc.size().height())) + 8);
+    }
+
+private:
+    // Thin frame so that pictures of white / flat controls stay visible.
+    static QImage framed(const QImage &img)
+    {
+        QImage out(img.size() + QSize(2, 2), QImage::Format_RGB32);
+        out.fill(QColor(0x9c, 0xa3, 0xaf));
+        QPainter p(&out);
+        p.drawImage(1, 1, img);
+        return out;
+    }
+
+    static void setup(QTextDocument &doc, const QStyleOptionViewItem &opt, const QModelIndex &index, int width)
+    {
+        doc.setDocumentMargin(2);
+        doc.setDefaultFont(opt.font);
+        const QImage control = index.data(RoleControl).value<QImage>();
+        if (!control.isNull())
+            doc.addResource(QTextDocument::ImageResource, kControlUrl, framed(control));
+        doc.setHtml(index.data(RoleHtml).toString());
+        doc.setTextWidth(width);
+    }
+};
+
+// "<img>" tag for the control picture, scaled to fit in a line of text.
+QString controlImgTag(const QImage &img, int maxHeight)
+{
+    QSize s = img.size();
+    if (s.height() > maxHeight)
+        s = QSize(std::max(1, s.width() * maxHeight / s.height()), maxHeight);
+    if (s.width() > maxHeight * 5)
+        s = QSize(maxHeight * 5, std::max(1, s.height() * maxHeight * 5 / s.width()));
+    return QStringLiteral("<img src=\"%1\" width=\"%2\" height=\"%3\" style=\"vertical-align: middle\">")
+        .arg(kControlUrl.toString()).arg(s.width()).arg(s.height());
+}
 
 QIcon recordIcon()
 {
@@ -170,6 +255,8 @@ void MainWindow::buildUi()
     m_list->setSpacing(2);
     m_list->setTextElideMode(Qt::ElideNone);
     m_list->setMinimumWidth(320);
+    m_list->setResizeMode(QListView::Adjust);
+    m_list->setItemDelegate(new StepDelegate(m_list));
     connect(m_list, &QListWidget::currentRowChanged, this, &MainWindow::onCurrentRowChanged);
 
     auto *right = new QWidget(this);
@@ -183,7 +270,12 @@ void MainWindow::buildUi()
     m_brief = new QLineEdit(right);
     m_brief->setPlaceholderText(tr("Brief description of this step"));
     m_brief->setToolTip(tr("Short one-line summary shown in the step list and as the step heading in the report. "
-                           "Generated automatically; edit it as you like."));
+                           "Generated automatically; edit it as you like.\n"
+                           "[icon] is replaced by the picture of the clicked control (shown on the right)."));
+    m_controlPicture = new QLabel(right);
+    m_controlPicture->setToolTip(tr("Picture of the clicked control. It appears where the brief says [icon]."));
+    m_controlPicture->setStyleSheet(QStringLiteral("border: 1px solid palette(mid); background: white; padding: 1px"));
+    m_controlPicture->hide();
     QFont bf = m_brief->font();
     bf.setPointSizeF(bf.pointSizeF() * 1.1);
     m_brief->setFont(bf);
@@ -193,7 +285,7 @@ void MainWindow::buildUi()
             return;
         m_rec->setBrief(row, text);
         if (QListWidgetItem *item = m_list->item(row))
-            item->setText(itemText(row));
+            updateItemText(row);
         m_unsaved = true;
     });
     m_stepDesc = new QLabel(right);
@@ -266,6 +358,7 @@ void MainWindow::buildUi()
     auto *briefRow = new QHBoxLayout;
     briefRow->addWidget(new QLabel(tr("Brief:"), right));
     briefRow->addWidget(m_brief, 1);
+    briefRow->addWidget(m_controlPicture, 0, Qt::AlignVCenter);
     rl->addWidget(m_stepTitle);
     rl->addLayout(briefRow);
     rl->addWidget(m_stepDesc);
@@ -586,14 +679,41 @@ QString MainWindow::itemText(int index) const
     return text;
 }
 
+QString MainWindow::itemHtml(int index) const
+{
+    const Step &s = m_rec->steps().at(index);
+    const QString brief = s.brief.trimmed().isEmpty() ? s.description.section(QLatin1Char('\n'), 0, 0) : s.brief;
+    QString html = QStringLiteral("<b>%1:</b> ")
+                       .arg(s.action == QLatin1String("Comment") ? tr("Comment %1").arg(index + 1) : tr("Step %1").arg(index + 1));
+    QString b = brief.toHtmlEscaped();
+    if (!s.elementImage.isNull())
+        b.replace(iconToken(), controlImgTag(s.elementImage, 28));
+    html += b;
+    if (!s.comments.isEmpty())
+        html += QStringLiteral("<br><span style=\"color:#b45309\">\U0001F4AC %1</span>")
+                    .arg(s.comments.size() == 1 ? tr("1 comment") : tr("%1 comments").arg(s.comments.size()));
+    if (s.gifPending)
+        html += QStringLiteral(" <i>%1</i>").arg(tr("[capturing GIF\u2026]"));
+    return html;
+}
+
+void MainWindow::updateItemText(int index)
+{
+    if (QListWidgetItem *item = m_list->item(index)) {
+        item->setText(itemText(index));  // plain text: accessibility, keyboard search
+        item->setData(RoleHtml, itemHtml(index));
+    }
+}
+
 void MainWindow::updateItem(int index)
 {
     QListWidgetItem *item = m_list->item(index);
     if (!item || index >= m_rec->steps().size())
         return;
     const Step &s = m_rec->steps().at(index);
-    item->setText(itemText(index));
+    updateItemText(index);
     item->setIcon(thumbnail(s.image));
+    item->setData(RoleControl, s.elementImage);
     QString tip = s.description;
     for (const StepComment &c : s.comments)
         tip += QStringLiteral("\n\u2022 ") + c.text;
@@ -680,6 +800,7 @@ void MainWindow::showStep(int index)
                                "GIFs, then press Start Record. Every click, shortcut and typed text becomes a "
                                "step. Select a step to add comments to it, then export the report."));
         m_brief->clear();
+        m_controlPicture->hide();
         return;
     }
 
@@ -689,6 +810,15 @@ void MainWindow::showStep(int index)
                              .arg(s->action, s->time.toString(QStringLiteral("HH:mm:ss"))));
     if (m_brief->text() != s->brief)
         m_brief->setText(s->brief);
+    if (s->elementImage.isNull()) {
+        m_controlPicture->hide();
+    } else {
+        QImage pic = s->elementImage;
+        if (pic.height() > 32)
+            pic = pic.scaledToHeight(32, Qt::SmoothTransformation);
+        m_controlPicture->setPixmap(QPixmap::fromImage(pic));
+        m_controlPicture->show();
+    }
     m_stepDesc->setText(s->description);
 
     if (!sameMedia) {

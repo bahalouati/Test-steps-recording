@@ -49,6 +49,8 @@ table.meta th,table.meta td{padding:8px 12px;border-bottom:1px solid #e5e7eb;fon
 .step .num{background:#1d4ed8;color:#fff;font-weight:700;border-radius:4px;padding:2px 10px;font-size:14px}
 .step .num.comment{background:#b45309}
 .step .desc{font-size:15px;font-weight:600;flex:1}
+img.ui{max-height:40px;max-width:240px;vertical-align:middle;border:1px solid #9ca3af;border-radius:3px;margin:0 3px;background:#fff}
+.summary img.ui{max-height:24px;max-width:160px}
 .step .detail{margin:10px 16px 0;color:#4b5563;font-size:13px}
 .step .time{color:#6b7280;font-size:12px;white-space:nowrap}
 .step .comments{margin:12px 16px 0}
@@ -68,8 +70,20 @@ QString briefOf(const Step &s)
 }
 
 QString buildHtml(const QList<Step> &steps, const ReportInfo &info,
-                  const std::function<QString(int, const Step &)> &imageSrc)
+                  const std::function<QString(int, const Step &)> &imageSrc,
+                  const std::function<QString(int, const Step &)> &iconSrc)
 {
+    // Brief with [icon] replaced by the picture of the clicked control.
+    QVector<QString> icons;
+    for (int i = 0; i < steps.size(); ++i)
+        icons.append(steps[i].elementImage.isNull() ? QString() : iconSrc(i, steps[i]));
+    auto briefHtml = [&](int i) {
+        QString b = esc(briefOf(steps[i]));
+        if (!icons[i].isEmpty())
+            b.replace(iconToken(), QStringLiteral("<img class=\"ui\" src=\"%1\" alt=\"control\">").arg(icons[i]));
+        return b;
+    };
+
     const QString title = info.title.isEmpty() ? QStringLiteral("Steps recording") : info.title;
     QString screens;
     for (QScreen *s : QGuiApplication::screens())
@@ -111,7 +125,7 @@ QString buildHtml(const QList<Step> &steps, const ReportInfo &info,
         const QString count = n ? QStringLiteral("<span class=\"count\">(%1 comment%2)</span>")
                                       .arg(n).arg(n > 1 ? QStringLiteral("s") : QString())
                                 : QString();
-        h += QStringLiteral("<li><a href=\"#step%1\">%2</a>%3</li>").arg(i + 1).arg(esc(briefOf(steps[i])), count);
+        h += QStringLiteral("<li><a href=\"#step%1\">%2</a>%3</li>").arg(i + 1).arg(briefHtml(i), count);
     }
     h += QStringLiteral("</ol></div>");
 
@@ -123,7 +137,7 @@ QString buildHtml(const QList<Step> &steps, const ReportInfo &info,
                  .arg(comment ? QStringLiteral(" comment") : QString(),
                       comment ? QStringLiteral("Comment") : QStringLiteral("Step"))
                  .arg(i + 1);
-        h += QStringLiteral("<span class=\"desc\">%1</span>").arg(esc(briefOf(s)));
+        h += QStringLiteral("<span class=\"desc\">%1</span>").arg(briefHtml(i));
         h += QStringLiteral("<span class=\"time\">%1</span></div>").arg(s.time.toString(QStringLiteral("HH:mm:ss")));
         if (s.description.trimmed() != briefOf(s).trimmed())
             h += QStringLiteral("<div class=\"detail\">%1</div>").arg(multiline(s.description));
@@ -166,6 +180,8 @@ bool exportSingleFile(const QString &filePath, const QList<Step> &steps, const R
         if (!s.image.isNull())
             return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png(s.image).toBase64());
         return {};
+    }, [](int, const Step &s) -> QString {
+        return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png(s.elementImage).toBase64());
     });
     return writeFile(filePath, html.toUtf8(), error);
 }
@@ -192,6 +208,10 @@ bool exportFolder(const QString &dirPath, const QList<Step> &steps, const Report
             return {};
         }
         ok = ok && writeFile(dir.filePath(name), data, error);
+        return name;
+    }, [&](int i, const Step &s) -> QString {
+        const QString name = QStringLiteral("images/step_%1_control.png").arg(i + 1, 3, 10, QLatin1Char('0'));
+        ok = ok && writeFile(dir.filePath(name), png(s.elementImage), error);
         return name;
     });
     return ok && writeFile(dir.filePath(QStringLiteral("index.html")), html.toUtf8(), error);

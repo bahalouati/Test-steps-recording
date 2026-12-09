@@ -13,6 +13,10 @@ struct StepComment
     QString text;
 };
 
+// In a brief description, this token stands for Step::elementImage
+// (the picture of a control that has no readable name).
+inline QString iconToken() { return QStringLiteral("[icon]"); }
+
 // One recorded user action.
 struct Step
 {
@@ -26,6 +30,7 @@ struct Step
     QString program;          // process name of the target window
     QString windowTitle;
     QImage image;             // still screenshot (always present, also used as thumbnail)
+    QImage elementImage;      // picture of the clicked control, shown where the brief says [icon]
     QByteArray gif;           // animated GIF bytes (only in GIF capture mode)
     bool gifPending = false;  // GIF still being captured / encoded
 };

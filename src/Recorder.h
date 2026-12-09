@@ -116,7 +116,7 @@ private:
     QElapsedTimer m_clock;
 
     // click bookkeeping (double-click / drag detection)
-    struct Press { bool valid = false; int stepId = 0; int button = 0; QPoint pos; QRect region; qint64 t = 0; QString where; QString briefTarget; };
+    struct Press { bool valid = false; int stepId = 0; int button = 0; QPoint pos; QRect region; qint64 t = 0; QString where; Platform::ElementInfo element; };
     Press m_press;
     Press m_lastClick;
 

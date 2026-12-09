@@ -20,9 +20,18 @@ and export an HTML report to attach to a test report or bug ticket.
     action, with the mouse cursor and a click marker drawn in. Frame rate,
     duration and width can be set in **Settings**.
 - **Brief description for every step**: a short one-line summary generated
-  automatically, e.g. `Click "Save" button`, `Type "john.doe" in "Login"`,
-  `Press Ctrl+S`. Edit it in the **Brief** field under the step. It is used in
-  the step list, the report's table of contents and each step's heading.
+  automatically from the clicked control. It is used in the step list, the
+  report's table of contents and each step's heading. Edit it in the **Brief** field.
+  - Buttons, links, menu items: `Click the "Save" button`, `Click "File" menu item`
+  - Combo boxes, with the text they show: `Open the "Country" combo box (current value: "France")`.
+    Picking from the list gives `Select "Germany"`.
+  - Check boxes / options / tabs / fields: `Check "Remember me"`, `Select the "Express" option`,
+    `Open the "General" tab`, `Click in the "User name" field`
+  - **Controls without a readable name** (icon-only toolbar buttons, custom-drawn
+    widgets) are shown with **their picture**: `Click the [icon] button`, where
+    `[icon]` appears as the cropped image of the button in the list and the report.
+    You can move or remove `[icon]` when editing the brief.
+  - Keyboard: `Type "john.doe" in "Login"`, `Press Ctrl+S`
 - **Detailed description** under the brief, like PSR's, e.g.
   `Left click on "Save" (button) in "Untitled - Notepad" (notepad.exe)`.
   On Windows the clicked control's name and type come from the Windows
@@ -128,7 +137,7 @@ src/
   *one program* mode, choose their window from the list as usual.
 - **Animated GIF mode** keeps the last few seconds of the screen in memory.
   It uses more CPU than screenshot mode; lower the frame rate in **Settings** if needed.
-- On Linux, step descriptions include the window and program but not the
-  clicked control's name (AT-SPI is not implemented).
+- On Linux, the clicked control's name is not available (AT-SPI is not
+  implemented), so click briefs use the picture around the click point.
 - Keyboard input is recorded system-wide (filtered to the target program in
   *one program* mode). Use **Hide typed text** or **Pause** when typing secrets.

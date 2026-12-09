@@ -57,6 +57,8 @@ private:
     Recorder::Options optionsFromUi() const;
     void updateItem(int index);
     QString itemText(int index) const;
+    QString itemHtml(int index) const;
+    void updateItemText(int index);
     void renumber();
     void showStep(int index);
     void refreshComments(const Step *s);
@@ -89,6 +91,7 @@ private:
     QListWidget *m_list = nullptr;
     QLabel *m_stepTitle = nullptr;
     QLineEdit *m_brief = nullptr;
+    QLabel *m_controlPicture = nullptr;
     QLabel *m_stepDesc = nullptr;
     QScrollArea *m_scroll = nullptr;
     QLabel *m_image = nullptr;

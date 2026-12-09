@@ -117,13 +117,119 @@ QString shortWindowName(const Platform::WindowInfo &w)
     return p.isEmpty() ? QStringLiteral("a window") : p;
 }
 
-QString clickVerb(int button)
+enum class ClickKind { Single, Double, Drag };
+
+QString quoted(const QString &s)
 {
-    switch (button) {
-    case InputHook::RightButton: return QStringLiteral("Right-click");
-    case InputHook::MiddleButton: return QStringLiteral("Middle-click");
-    default: return QStringLiteral("Click");
+    return QStringLiteral("\"%1\"").arg(clip(s, 50));
+}
+
+// Word naming the control, e.g. "button" in: Click the "Save" button.
+QString kindWord(const Platform::ElementInfo &e)
+{
+    using E = Platform::ElementInfo;
+    switch (e.kind) {
+    case E::Button: return QStringLiteral("button");
+    case E::ComboBox: return QStringLiteral("combo box");
+    case E::Edit: return QStringLiteral("field");
+    case E::CheckBox: return QStringLiteral("check box");
+    case E::RadioButton: return QStringLiteral("option");
+    case E::MenuItem: return QStringLiteral("menu item");
+    case E::Tab: return QStringLiteral("tab");
+    case E::ListItem: return QStringLiteral("item");
+    case E::TreeItem: return QStringLiteral("tree item");
+    case E::Link: return QStringLiteral("link");
+    case E::Cell: return QStringLiteral("cell");
+    case E::Other: return e.type;
+    case E::Unknown: break;
     }
+    return {};
+}
+
+// Controls without a readable name are shown with their picture ([icon]).
+bool needsPicture(const Platform::ElementInfo &e)
+{
+    return e.name.isEmpty() && !(e.kind == Platform::ElementInfo::ComboBox && !e.value.isEmpty());
+}
+
+// Short, PSR-like summary of a click, e.g. Click the "Save" button,
+// Open the "Country" combo box (current value: "France"), Click the [icon] button.
+QString clickBrief(int button, ClickKind kind, const Platform::ElementInfo &e)
+{
+    using E = Platform::ElementInfo;
+    const QString what = e.name.isEmpty() ? iconToken() : quoted(e.name);
+    const QString word = kindWord(e);
+    const QString target = word.isEmpty() ? what : what + QLatin1Char(' ') + word;
+    const bool article = e.kind == E::Button || e.kind == E::ComboBox || e.kind == E::Edit || e.kind == E::Tab
+                      || e.kind == E::Link || e.kind == E::Cell || e.kind == E::RadioButton;
+    const QString theTarget = article ? QStringLiteral("the ") + target : target;
+
+    if (kind == ClickKind::Single && button == InputHook::LeftButton) {
+        switch (e.kind) {
+        case E::ComboBox: {
+            QString r;
+            if (!e.name.isEmpty())
+                r = QStringLiteral("Open the %1 combo box").arg(quoted(e.name));
+            else if (!e.value.isEmpty())
+                return QStringLiteral("Open the combo box showing %1").arg(quoted(e.value));
+            else
+                r = QStringLiteral("Open the %1 combo box").arg(iconToken());
+            if (!e.value.isEmpty() && e.value != e.name)
+                r += QStringLiteral(" (current value: %1)").arg(quoted(e.value));
+            return r;
+        }
+        case E::CheckBox: return (e.checked ? QStringLiteral("Uncheck ") : QStringLiteral("Check ")) + what;
+        case E::RadioButton: return QStringLiteral("Select ") + theTarget;
+        case E::Tab: return QStringLiteral("Open ") + theTarget;
+        case E::ListItem: return QStringLiteral("Select ") + what;
+        case E::TreeItem: return QStringLiteral("Select ") + what + QStringLiteral(" in the tree");
+        case E::Edit: return QStringLiteral("Click in ") + theTarget;
+        default: return QStringLiteral("Click ") + theTarget;
+        }
+    }
+    QString verb;
+    switch (kind) {
+    case ClickKind::Double:
+        verb = button == InputHook::LeftButton ? QStringLiteral("Double-click") : buttonWord(button) + QStringLiteral(" double-click");
+        break;
+    case ClickKind::Drag:
+        verb = button == InputHook::LeftButton ? QStringLiteral("Drag") : buttonWord(button) + QStringLiteral("-drag");
+        break;
+    case ClickKind::Single:
+        verb = buttonWord(button) + QStringLiteral("-click");
+        break;
+    }
+    return verb + QLatin1Char(' ') + theTarget;
+}
+
+// Detailed wording of the element, e.g. "Save" (push button).
+QString elementDetail(const Platform::ElementInfo &e)
+{
+    QString r;
+    if (!e.name.isEmpty())
+        r = e.type.isEmpty() ? QStringLiteral("\"%1\"").arg(e.name) : QStringLiteral("\"%1\" (%2)").arg(e.name, e.type);
+    else if (!e.type.isEmpty())
+        r = QStringLiteral("a %1").arg(e.type);
+    if (!e.value.isEmpty() && e.value != e.name)
+        r += (r.isEmpty() ? QString() : QStringLiteral(" ")) + QStringLiteral("showing \"%1\"").arg(e.value);
+    return r;
+}
+
+// Picture of the clicked control, cut from the screenshot (taken before the
+// click marker is drawn). Falls back to a small area around the click.
+QImage cropElement(const QImage &shot, const QRect &region, const Platform::ElementInfo &e, const QPoint &click)
+{
+    QRect r = e.bounds;
+    const bool usable = r.isValid() && r.adjusted(-4, -4, 4, 4).contains(click) && r.width() <= 480
+                     && r.height() <= 160 && r.width() >= 6 && r.height() >= 6;
+    if (usable)
+        r.adjust(-2, -2, 2, 2);
+    else
+        r = QRect(click - QPoint(28, 24), QSize(56, 48));
+    r = r.intersected(region);
+    if (r.isEmpty() || shot.isNull())
+        return {};
+    return shot.copy(r.translated(-region.topLeft()));
 }
 
 QSize fitWidth(const QSize &s, int maxWidth)
@@ -414,8 +520,7 @@ void Recorder::onMouseButton(const QPoint &pos, int button, bool pressed)
         Step &s = m_steps[idx];
         s.action = QStringLiteral("Drag");
         if (!s.briefEdited)
-            s.brief = (button == InputHook::LeftButton ? QStringLiteral("Drag") : buttonWord(button) + QStringLiteral("-drag"))
-                    + m_press.briefTarget;
+            s.brief = clickBrief(button, ClickKind::Drag, m_press.element);
         s.description = QStringLiteral("%1-button drag%2, dropped %3 px right / %4 px down")
                             .arg(buttonWord(button), m_press.where)
                             .arg(pos.x() - m_press.pos.x())
@@ -446,9 +551,7 @@ void Recorder::onMouseButton(const QPoint &pos, int button, bool pressed)
                                                        : buttonWord(button) + QStringLiteral(" double-click");
             s.description = s.action + m_lastClick.where;
             if (!s.briefEdited)
-                s.brief = (button == InputHook::LeftButton ? QStringLiteral("Double-click")
-                                                           : clickVerb(button) + QStringLiteral(" twice"))
-                        + m_lastClick.briefTarget;
+                s.brief = clickBrief(button, ClickKind::Double, m_lastClick.element);
             emit stepChanged(idx);
         }
         m_press = m_lastClick;
@@ -461,24 +564,13 @@ void Recorder::onMouseButton(const QPoint &pos, int button, bool pressed)
     Step s;
     s.image = Platform::grab(region);  // grab first: the UI may change any moment
     const Platform::ElementInfo el = Platform::elementAt(pos);
-    QString elementText;   // for the detailed sentence
-    QString briefTarget;   // for the brief: what was clicked
-    if (!el.name.isEmpty()) {
-        elementText = el.type.isEmpty() ? QStringLiteral("\"%1\"").arg(el.name)
-                                        : QStringLiteral("\"%1\" (%2)").arg(el.name, el.type);
-        briefTarget = QStringLiteral(" \"%1\"").arg(clip(el.name, 50));
-        if (!el.type.isEmpty())
-            briefTarget += QLatin1Char(' ') + el.type;
-    } else if (!el.type.isEmpty()) {
-        elementText = QStringLiteral("a %1").arg(el.type);
-        briefTarget = QStringLiteral(" a %1 in %2").arg(el.type, shortWindowName(w));
-    } else {
-        briefTarget = QStringLiteral(" in ") + shortWindowName(w);
-    }
+    if (needsPicture(el))
+        s.elementImage = cropElement(s.image, region, el, pos);
+    const QString elementText = elementDetail(el);
     const QString where = (elementText.isEmpty() ? QString() : QStringLiteral(" on ") + elementText)
                         + QStringLiteral(" in ") + describeWindow(w);
     s.action = buttonWord(button) + QStringLiteral(" click");
-    s.brief = clickVerb(button) + briefTarget;
+    s.brief = clickBrief(button, ClickKind::Single, el);
     s.description = s.action + where;
     s.program = w.processName;
     s.windowTitle = w.title;
@@ -491,7 +583,7 @@ void Recorder::onMouseButton(const QPoint &pos, int button, bool pressed)
     m_press.region = region;
     m_press.t = now;
     m_press.where = where;
-    m_press.briefTarget = briefTarget;
+    m_press.element = el;
     m_lastClick = m_press;
 }
 
